@@ -12,14 +12,6 @@
   </a>
 </p>
 
-Open an example, choose **Show Text**, edit the line, then choose **Show Font**.
-
-| Example | Edit | Result |
-| --- | --- | --- |
-| [Calculator](https://nken-eccs.github.io/FontComputer/?doc=calc) | `13` → `14` | The steps update and 999 becomes 1019. |
-| [Plotter](https://nken-eccs.github.io/FontComputer/?doc=plot) | `SIN(X*X)` → `COS(X*X)` | The center of the curve rises to 1. |
-| [Nested desktop](https://nken-eccs.github.io/FontComputer/?doc=nested) | `3X` → `5X` | Only the inner graph changes. |
-
 In a text editor, select **FontComputer** and paste this line with wrapping off.
 
 ```text
