@@ -20,7 +20,7 @@ Open an example, choose **Show Text**, edit the line, then choose **Show Font**.
 | [Plotter](https://nken-eccs.github.io/FontComputer/?doc=plot) | `SIN(X*X)` → `COS(X*X)` | The center of the curve rises to 1. |
 | [Nested desktop](https://nken-eccs.github.io/FontComputer/?doc=nested) | `3X` → `5X` | Only the inner graph changes. |
 
-Or install **FontComputer**, select it in a text editor at 120 pt and paste this line with wrapping off.
+In a text editor, select **FontComputer** and paste this line with wrapping off.
 
 ```text
 BOOTPLOT SIN(X);@F:BOOT6*7=
