@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#b6bde8" />
+    <title>FontComputer — A Computer Inside a Font</title>
+    <meta
+      name="description"
+      content="Type BOOT in a text editor to start a computer inside a font. Calculate, plot curves and boot a second computer inside the first."
+    />
+    <link rel="icon" href="web/mark.svg" />
+    <link rel="preload" as="font" href="FontComputer.ttf" type="font/ttf" crossorigin />
+    <link rel="stylesheet" href="web/style.css" />
+    <script src="web/font-line.js" defer></script>
+    <script src="web/desk.js" defer></script>
+  </head>
+  <body>
+    <svg hidden aria-hidden="true" style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="file" viewBox="0 0 28 32">
+        <path d="M4 2H18V4H20V6H22V8H24V10H26V31H4Z" fill="#16151b" />
+        <path d="M2 0H17V2H19V4H21V6H23V8H25V30H2Z" fill="#16151b" />
+        <path d="M3 1H16V9H24V29H3Z" fill="#fff" />
+        <path d="M17 2H18V4H20V6H22V8H17Z" fill="#e9e9f1" />
+        <path d="M23 10H24V29H3V28H23Z" fill="#c6c6d4" />
+      </symbol>
+      <symbol id="boot" viewBox="0 0 28 32">
+        <use href="#file" />
+        <path d="M6 12H21V24H6Z" fill="#19191c" />
+        <path
+          d="M8 14H10V15H11V16H12V17H13V18H12V19H11V20H10V21H8V20H9V19H10V18H11V17H10V16H9V15H8ZM14 20H19V21H14Z"
+          fill="#fff"
+        />
+      </symbol>
+      <symbol id="calc" viewBox="0 0 28 32">
+        <use href="#file" />
+        <path
+          fill="#17161b"
+          d="M9 11H11V13H13V15H11V17H9V15H7V13H9ZM15 13H21V15H15ZM7 19H9V20H11V19H13V21H12V23H13V25H11V24H9V25H7V23H8V21H7ZM15 20H21V22H15ZM15 23H21V25H15Z"
+        />
+      </symbol>
+      <symbol id="plot" viewBox="0 0 28 32">
+        <use href="#file" />
+        <path d="M5 18H22V19H5ZM13 11H14V26H13Z" fill="#9a9aa9" />
+        <path
+          fill="none"
+          stroke="#15151b"
+          stroke-width="1.5"
+          d="M5 19H6V16H7V14H8V13H11V14H12V17H13V20H14V22H15V24H19V22H20V20H21V17H22"
+        />
+      </symbol>
+      <symbol id="nested" viewBox="0 0 28 32">
+        <use href="#file" />
+        <g fill="#15151b">
+          <path d="M6 11H18V13H8V19H10V21H6ZM10 15H22V25H10Z" />
+          <path fill="#fff" d="M12 17H20V23H12Z" />
+          <path d="M14 19H18V21H14Z" />
+        </g>
+      </symbol>
+      <symbol id="play" viewBox="0 0 20 20"><path d="M4 2l13 8-13 8z" /></symbol>
+      <symbol id="save" viewBox="0 0 20 20">
+        <path d="M9 1h2v10l3-3 1.5 1.5L10 15 4.5 9.5 6 8l3 3zM2 13h2v4h12v-4h2v6H2z" />
+      </symbol>
+      <symbol id="swap" viewBox="0 0 20 20">
+        <path
+          d="M6.5 4L1 10l5.5 6 1.6-1.5L4 10l4.1-4.5zM13.5 4l5.5 6-5.5 6-1.6-1.5L16 10l-4.1-4.5z"
+        />
+      </symbol>
+      <symbol id="copy" viewBox="0 0 20 20">
+        <path d="M7 2h11v12h-3V5H7zM2 6h12v13H2zm2 2v9h8V8z" fill-rule="evenodd" />
+      </symbol>
+    </svg>
+
+    <header>
+      <div class="brand">
+        <img src="web/mark.svg" alt="" width="25" height="25" />
+        FontComputer
+      </div>
+      <nav aria-label="Menu">
+        <details id="filemenu">
+          <summary>File</summary>
+          <div class="popup">
+            <button data-act="new">New</button>
+            <button data-act="open">Open Text…</button>
+            <button data-act="save">Save Text</button>
+            <hr />
+            <button data-act="font">Add a Font…</button>
+            <a href="FontComputer.ttf" download>Download FontComputer.ttf</a>
+            <hr />
+            <button data-act="defaults">Reset Example</button>
+            <button data-act="help">Help</button>
+            <a href="https://github.com/nken-eccs/FontComputer" target="_blank" rel="noopener">
+              View on GitHub ↗
+            </a>
+            <div id="recent"></div>
+          </div>
+        </details>
+        <details id="editmenu">
+          <summary>Edit</summary>
+          <div class="popup">
+            <button data-act="undo">Undo</button>
+            <button data-act="redo">Redo</button>
+            <hr />
+            <button data-act="select">Select All</button>
+            <button data-act="copy">Copy Text</button>
+            <button data-act="clear">Clear Text</button>
+          </div>
+        </details>
+        <button class="wide" data-act="help">Help</button>
+      </nav>
+      <div class="right">
+        <button data-act="movie" class="play">
+          <svg><use href="#play" /></svg>
+          Watch Demo
+        </button>
+        <a class="download" href="FontComputer.ttf" download aria-label="Download Font">
+          <svg><use href="#save" /></svg>
+          <span>Download Font</span>
+        </a>
+        <time id="time"></time>
+      </div>
+    </header>
+    <main id="desktop">
+      <section class="win" id="window" aria-label="Text editor">
+        <div class="titlebar">
+          <button
+            class="box close"
+            aria-label="Close document"
+            title="Close document"
+            data-act="close"
+          ></button>
+          <div class="stripes"></div>
+          <h1 id="filename">Nested.txt</h1>
+          <div class="stripes"></div>
+          <button
+            class="box zoom"
+            aria-label="Maximize window"
+            title="Maximize window"
+            data-act="zoom"
+          ></button>
+        </div>
+        <div class="toolbar">
+          <label class="select face">
+            <select id="font" aria-label="Font">
+              <option value="fc">FontComputer</option>
+              <option value="mono">Monospace</option>
+              <option value="sans">Sans Serif</option>
+              <option value="serif">Serif</option>
+              <option value="custom">Add a Font…</option>
+            </select>
+          </label>
+          <label class="select size">
+            <select id="size" aria-label="Font size">
+              <option value="auto">Auto</option>
+              <option value="16">16 px</option>
+              <option value="24">24 px</option>
+              <option value="32">32 px</option>
+              <option value="48">48 px</option>
+              <option value="64">64 px</option>
+              <option value="80">80 px</option>
+              <option value="96">96 px</option>
+              <option value="128">128 px</option>
+              <option value="160">160 px</option>
+              <option value="192">192 px</option>
+              <option value="224">224 px</option>
+            </select>
+          </label>
+          <div class="tools">
+            <button title="Copy Text" data-act="copy" aria-label="Copy Text">
+              <svg><use href="#copy" /></svg>
+            </button>
+            <button title="New" data-act="new" aria-label="New">
+              <svg viewBox="0 0 20 20">
+                <path
+                  d="M3 1h9l5 5v13H3zm2 2v14h10V8h-5V3zm7 1v2h2zM9 9h2v2h2v2h-2v2H9v-2H7v-2h2z"
+                  fill-rule="evenodd"
+                />
+              </svg>
+            </button>
+          </div>
+          <button id="toggle" data-act="toggle" class="bevel">
+            <svg><use href="#swap" /></svg>
+            <span>Show Text</span>
+          </button>
+        </div>
+        <div class="paper" id="paper">
+          <div id="typeset" aria-hidden="true" hidden></div>
+          <textarea
+            id="editor"
+            aria-label="Document text"
+            dir="ltr"
+            wrap="off"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="characters"
+            autocorrect="off"
+            translate="no"
+            maxlength="2048"
+          ></textarea>
+          <div id="loading" role="status">Loading FontComputer…</div>
+          <div id="hint" hidden>
+            Type
+            <b>BOOT</b>
+            to start
+          </div>
+        </div>
+        <footer>
+          <span id="count"></span>
+          <span id="message" role="status" aria-live="polite"></span>
+          <span id="encoding">UTF-8</span>
+          <span class="grip" aria-hidden="true"></span>
+        </footer>
+      </section>
+      <aside id="files" aria-label="Examples">
+        <button data-doc="boot">
+          <svg><use href="#boot" /></svg>
+          <span>Boot.txt</span>
+        </button>
+        <button data-doc="calc">
+          <svg><use href="#calc" /></svg>
+          <span>Calc.txt</span>
+        </button>
+        <button data-doc="plot">
+          <svg><use href="#plot" /></svg>
+          <span>Plot.txt</span>
+        </button>
+        <button data-doc="nested" aria-current="true">
+          <svg><use href="#nested" /></svg>
+          <span>Nested.txt</span>
+        </button>
+      </aside>
+      <button id="restore" class="bevel" data-act="restore" hidden>Reopen Document</button>
+    </main>
+    <dialog id="movie" aria-labelledby="movie-title">
+      <div class="titlebar">
+        <button class="box close" data-act="dismiss" aria-label="Close video"></button>
+        <div class="stripes"></div>
+        <h2 id="movie-title">FontComputer.mp4</h2>
+        <div class="stripes"></div>
+      </div>
+      <video
+        controls
+        playsinline
+        preload="none"
+        poster="media/cover.png"
+        aria-label="FontComputer demo"
+        src="media/FontComputer.mp4"
+      ></video>
+      <div class="dialogbar">
+        <span>00:46</span>
+        <a href="media/FontComputer.mp4" download>Download Video</a>
+      </div>
+    </dialog>
+    <dialog id="help" aria-labelledby="help-title">
+      <div class="titlebar">
+        <button class="box close" data-act="dismiss" aria-label="Close help"></button>
+        <div class="stripes"></div>
+        <h2 id="help-title">Read Me</h2>
+        <div class="stripes"></div>
+      </div>
+      <article>
+        <h3>A Computer Inside a Font</h3>
+        <p>
+          Choose <strong>Show Text</strong> to edit a line, then <strong>Show Font</strong> to see
+          it run.
+        </p>
+        <ul>
+          <li>
+            <strong>Calc.txt</strong> — Change <code>13</code> to <code>14</code>. The intermediate
+            steps update with the answer.
+          </li>
+          <li>
+            <strong>Plot.txt</strong> — Replace <code>SIN(X*X)</code> with <code>COS(3X)</code>.
+          </li>
+          <li>
+            <strong>Nested.txt</strong> — Change <code>SIN(3X)</code> to <code>SIN(5X)</code> in the
+            second window.
+          </li>
+        </ul>
+        <h3>Start from scratch</h3>
+        <p>
+          Choose <strong>File → New</strong> and type <code>BOOT</code>. Continue on the same line
+          with <code>(37+13)*20-1=</code> or <code>PLOT SIN(X*X)</code>.
+        </p>
+        <p>
+          Append <code>;@F:BOOT</code> to open a second computer. Try <code>6*7=</code> inside it.
+        </p>
+        <p>
+          Text and fonts you open stay in this tab. Choose <strong>File → Save Text</strong> to keep
+          your edits.
+        </p>
+        <div class="cta">
+          <button class="bevel" data-act="new">New Document</button>
+          <button class="bevel" data-act="dismiss">Close</button>
+        </div>
+      </article>
+    </dialog>
+    <input hidden id="fontfile" type="file" accept=".ttf,.otf,.woff,.woff2" />
+    <input hidden id="textfile" type="file" accept=".txt,text/plain" />
+  </body>
+</html>
