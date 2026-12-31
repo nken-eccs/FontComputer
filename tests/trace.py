@@ -39,7 +39,7 @@ def verify(data, pages=128):
 
     # Point a spare directory row at a new ExtensionSubst. Its target
     # lies in the last page, far beyond a 16-bit offset. No new decoder.
-    alias = 55
+    alias = 12
     header = t.list + 22000
     dest = t.list + (pages - 1) * 65536 + 42080
     assert t.header(alias) == t.list + 2

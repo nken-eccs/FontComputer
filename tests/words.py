@@ -15,6 +15,9 @@ def verify(data, ident=1307):
     page = first // 65536
     assert first + 2 * count == 65536 * (page + 1)
     cov = body + t.word(body + 2)
+    # All five Coverage words also belong to this reader's own array.
+    assert body + 6 <= cov and cov + 10 <= body + 6 + 2 * count
+    assert (cov - body - 6) % 2 == 0
     assert t.word(cov) == 2 and t.word(cov + 2) == 1
     addr = t.word(cov + 4)
     assert addr == (32766 if page == 1 else (first % 65536) // 2)
@@ -48,6 +51,8 @@ def verify(data, ident=1307):
     found = sample(trial, [text])[0][text]
     expected = unpack_from(f">{count}H", data, body + 6)
     assert found == expected, f"Reader mismatch on page {page}"
+    index = (cov - body - 6) // 2
+    assert found[index:index + 5] == (2, 1, addr, addr + count - 1, 0)
     return first, count
 
 
@@ -58,7 +63,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     data = args.font.read_bytes()
     t = Layout(data)
-    start = 104
+    # The directory reader includes the entire array of the control
+    # reader. Test the latter separately without double-counting it.
+    start = 26
+    control, size = verify(data, 1306)
+    assert control == 14350 and control + 2 * size == 65536
     cursor = start
     for i in range(args.pages):
         first, count = verify(data, 1307 if not i else 1315 + i)
@@ -70,20 +79,21 @@ if __name__ == "__main__":
     assert t.long(entry + 12) == cursor + 10
     for field in (4, 6):
         assert start <= t.word(t.list - 10 + field) - 10 < cursor
-    for i in range(51, t.word(t.list)):
+    for i in range(t.word(t.list)):
         hdr = t.header(i)
         if hdr < t.list + start:
-            assert hdr - t.list in (2, 39)
+            assert hdr - t.list in (2, 11)
             continue
         for j in range(t.word(hdr + 4)):
             pos = hdr + t.word(hdr + 6 + 2 * j)
             if t.word(hdr) == 7:
                 pos += t.long(pos + 4)
             assert t.list + start <= pos < t.list + cursor, (i, pos)
-    print("ScriptList, FeatureList and all checked subtable starts are in range.")
-    assert t.entry(51) == t.list + start
+    print("ScriptList, FeatureList and subtables of all readable headers are in range.")
+    assert t.entry(12) == t.list + start
     assert t.entry(t.word(t.list) - 1) < t.list + cursor
     print("HarfBuzz", version().decode(), "read", (cursor - start) // 2,
           "consecutive words in", args.pages, "pages through the individual readers.")
+    print(args.pages + 1, "readers returned all five words of their own Coverage.")
     print("LookupList byte range", start, "to", cursor - 1,
-          "includes entries 51 to", t.word(t.list) - 1)
+          "includes entries 12 to", t.word(t.list) - 1)

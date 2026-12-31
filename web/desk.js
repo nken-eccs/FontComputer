@@ -10,6 +10,7 @@ const buttons = [...document.querySelectorAll('[data-doc]')];
 const video = document.querySelector('video');
 const original = {
   nested: 'BOOTPLOT SIN(X);@FontComputer:BOOT3+4=',
+  curves: 'BOOTPLOT SIN(X*X);@FontComputer:BOOTPLOT SIN(3X)',
   calc: 'BOOT(37+13)*20-1=',
   plot: 'BOOTPLOT SIN(X*X)',
   boot: 'BOOT',
@@ -340,7 +341,10 @@ document.addEventListener('click', (e) => {
   const file = e.target.closest('[data-doc]');
   if (item || file || e.target.closest('a')) closeMenus();
   if (item) actions[item.dataset.act]();
-  if (file) setDoc(file.dataset.doc);
+  if (file) {
+    if ($('help').open) $('help').close();
+    setDoc(file.dataset.doc);
+  }
 });
 
 document.addEventListener('keydown', (e) => {
@@ -437,7 +441,7 @@ const clock = () => {
 clock();
 setInterval(clock, 15000);
 new ResizeObserver(layout).observe(paper);
-// Direct links from the README open the same documents as the desktop icons.
+// Direct links open the same documents as the desktop icons and Help.
 
 const requested = new URLSearchParams(location.search).get('doc');
 setDoc(Object.hasOwn(original, requested) ? requested : 'nested');
@@ -446,7 +450,7 @@ async function start() {
   try {
     const mode = await typeset.load(original.nested);
     if (mode === 'compact') {
-      for (const key of ['nested', 'plot']) {
+      for (const key of ['nested', 'curves', 'plot']) {
         const saved = docs.get(key);
         if (saved && saved.text === original[key]) {
           saved.text = original[key].replaceAll(' ', '');

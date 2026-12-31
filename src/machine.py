@@ -264,7 +264,7 @@ def network(linker, code):
         2,
         [
             multiple(part)
-            for part in chunks({BUS + i: [y, x] for i, (x, y) in enumerate(pairs)}, 7500)
+            for part in chunks({BUS + i: [y, x] for i, (x, y) in enumerate(pairs)}, 8000)
         ],
     )
     for _ in range(31):
@@ -360,7 +360,12 @@ def clock(linker, registers):
     # store. PC 0 first calls the interpreter's increment lookup, then
     # chooses the issue port and continuation from the new glyph ID.
     fetch = controller(linker, program, order)
-    linker.op("stall", 1, single(park), False)
+    # Most commands select the next instruction in order. Do not park
+    # and immediately restore every register in the common case.
+    # First mask register runs that do not end in any issue port.
+    ports = range(SELECT, SELECT + len(order))
+    inactive = set(range(65534)).difference(registers, ports)
+    linker.op("stall", 8, rev([], park, [inactive]), False)
     linker.op("restore", 1, single(active), False)
     linker.program_phases = {}
     for j, name in enumerate(order):
@@ -368,7 +373,13 @@ def clock(linker, registers):
         op = SELECT + j
         wake = "issue " + name
         done = "commit " + name
-        linker.op(wake, 8, rev([], active, [[*registers, op]]), False)
+        if j + 1 == len(order):
+            linker.op(wake, 8, rev([], active, [[*registers, op]]), False)
+        else:
+            # Other issue ports stay idle. Reverse matching propagates a
+            # parked register back to the beginning of its run.
+            skip = [*active, *(p for p in ports if p != op)]
+            linker.op(wake, 8, rev([], park, [skip]), False)
         # The next address is live data. Jumping over a block leaves
         # its registers parked throughout that block's physical slots.
         # A self target is a back edge. Counter and PC are ordinary cells.

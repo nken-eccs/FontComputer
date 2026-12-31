@@ -22,11 +22,11 @@ def first_record(data):
 
 
 def sequences(data):
-    # Check every count through three groups, on two actual documents.
+    # Check every count through three chunks of 52 words, on two actual documents.
     # A mere length check would miss a repeated or reversed output.
     cases = (SUM, EDIT)
     baseline = sample(data, cases)[0]
-    for count in range(2, 146):
+    for count in range(2, 157):
         tail = tuple(range(20000, 20000 + count - 2))
         test = formats.repack(data, tail=tail)
         result = sample(test, cases)[0]
@@ -34,12 +34,8 @@ def sequences(data):
             expected = tuple(v for gid in baseline[text] for v in
                              ((gid, *tail) if gid in (5020, 5021, 5022) else (gid,)))
             assert len(expected) == len(baseline[text]) + 2 * len(tail)
-            if count <= 144:
-                assert result[text] == expected, (text, count)
-            else:
-                print(f"Beyond three groups, {count} words, {text}",
-                      "matched" if result[text] == expected else "DIFFERS")
-    print("Output counts 2 to 144 in order on both inputs. 286 matches.")
+            assert result[text] == expected, (text, count)
+    print("Output counts 2 to 156 in order on both inputs. 310 matches.")
 
 
 if __name__ == "__main__":

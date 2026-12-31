@@ -10,11 +10,11 @@
       content="Type BOOT in a text editor to start a computer inside a font. The font reads its own instructions to start a second computer inside the first."
     />
     <link rel="icon" href="web/mark.svg" />
-    <link rel="preload" as="font" href="FontComputer.ttf?56ef30ce" type="font/ttf" crossorigin />
-    <link rel="stylesheet" href="web/style.css?56ef30ce" />
+    <link rel="preload" as="font" href="FontComputer.ttf?ae622365" type="font/ttf" crossorigin />
+    <link rel="stylesheet" href="web/style.css?ae622365" />
     <script src="web/font-line.js?566ed52bf6" defer></script>
-    <script src="web/lookup.js?56ef30ce-2" defer></script>
-    <script src="web/desk.js?56ef30ce-2" defer></script>
+    <script src="web/lookup.js?ae622365" defer></script>
+    <script src="web/desk.js?ae622365" defer></script>
   </head>
   <body>
     <svg hidden aria-hidden="true" style="display: none" xmlns="http://www.w3.org/2000/svg">
@@ -86,7 +86,7 @@
             <button data-act="save">Save Text</button>
             <hr />
             <button data-act="font">Add a Font…</button>
-            <a href="FontComputer.ttf?56ef30ce" download>Download FontComputer.ttf</a>
+            <a href="FontComputer.ttf?ae622365" download>Download FontComputer.ttf</a>
             <hr />
             <button data-act="defaults">Reset Example</button>
             <button data-act="lookup">Change One Word…</button>
@@ -116,7 +116,7 @@
           <svg><use href="#play" /></svg>
           Watch Demo
         </button>
-        <a class="download" href="FontComputer.ttf?56ef30ce" download aria-label="Download Font">
+        <a class="download" href="FontComputer.ttf?ae622365" download aria-label="Download Font">
           <svg><use href="#save" /></svg>
           <span>Download Font</span>
         </a>
@@ -274,7 +274,7 @@
         </div>
         <p id="lookup-status" role="status"></p>
         <p id="lookup-description"></p>
-        <p class="proof-note">Each pair of temporary fonts differs by one 16-bit word.
+        <p class="proof-note">Only one 16-bit word differs from the original font.
           <a href="https://github.com/nken-eccs/FontComputer#how-it-works" target="_blank" rel="noopener">How it works ↗</a></p>
       </section>
     </dialog>
@@ -288,19 +288,25 @@
       <article>
         <h3>A Computer Inside a Font</h3>
         <p>
-          Choose <strong>Show Text</strong> to edit a line, then <strong>Show Font</strong> to see
-          it run.
+          Open an example below. Choose <strong>Show Text</strong> to edit the line, then
+          <strong>Show Font</strong> to see it run.
         </p>
         <ul>
           <li>
-            <strong>Calc.txt</strong> — Change <code>13</code> to <code>14</code>. The intermediate
-            steps update with the answer.
+            <button class="inline" data-doc="calc">Calc.txt</button> — Change <code>13</code> to
+            <code>14</code>. The intermediate steps update with the answer.
           </li>
           <li>
-            <strong>Plot.txt</strong> — Replace <code>SIN(X*X)</code> with <code>COS(3X)</code>.
+            <button class="inline" data-doc="plot">Plot.txt</button> — Replace <code>SIN(X*X)</code>
+            with <code>COS(3X)</code>.
           </li>
           <li>
-            <strong>Nested.txt</strong> — Change <code>3+4=</code> to <code>6*7=</code> inside the smaller computer.
+            <button class="inline" data-doc="nested">Nested.txt</button> — Change <code>3+4=</code>
+            to <code>6*7=</code> inside the smaller computer.
+          </li>
+          <li>
+            <button class="inline" data-doc="curves">Curves.txt</button> — Change <code>3X</code> to
+            <code>5X</code>. The peaks move closer together on the smaller screen. The outer curve stays put.
           </li>
         </ul>
         <h3>Let the font read itself</h3>
@@ -311,8 +317,8 @@
         <p>
           Try the two experiments. <button class="inline" data-act="lookup">Follow an offset</button>
           to a different rule, or <button class="inline" data-act="reader">read the reader</button>
-          to see the font look up its own instructions. Both experiments use temporary copies
-          of the font and leave your document untouched.
+          to see the font look up its own instructions. Compare the original font with a copy that
+          differs by one word. Your document stays untouched.
         </p>
         <h3>Start from scratch</h3>
         <p>
@@ -320,9 +326,9 @@
           with <code>(37+13)*20-1=</code> or <code>PLOT SIN(X*X)</code>.
         </p>
         <p>
-          Append <code>;@FontComputer:BOOT</code> to open a second computer. Try <code>6*7=</code> inside it.
-          Some versions of Chrome omit curves when both computers plot at once.
-          Use one plot and one calculator in that case.
+          Append <code>;@FontComputer:BOOT</code> to start a second computer. Try <code>6*7=</code>
+          inside it, or type <code>PLOT SIN(3X)</code> to draw a second curve. Use the full font name
+          when copying the line into another editor.
         </p>
         <p>
           Text and fonts you open stay in this tab. Choose <strong>File → Save Text</strong> to keep

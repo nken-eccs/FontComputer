@@ -13,25 +13,33 @@ END = 38000
 PAGES = 128
 SIZE = END - ARENA
 BASE = 0
-INDEX = BASE + 52
+ALIAS = 32716
+INDEX = BASE + 13
 RAM_BASE = BASE + ARENA // 2
+# The directory reader starts in the directory. The reader for the
+# control code starts after it, within reach of the directory reader.
+CONTROL = 14336
+FIRST_CONTROL_WORD = (CONTROL + 14) // 2
+ADVANCE = 56
 
 
 class Directory:
-    """Expose every aligned word from byte 104 to byte 65534, inclusive."""
+    """Expose every aligned word from byte 26 to byte 65534, inclusive."""
 
     def __init__(self, linker):
         # Keep program lookup numbers stable. The reader itself is embedded
         # in the unused prefix of the LookupList, before any active lookup.
         prefix = linker.count + len(linker.order)
-        assert prefix <= 1276
+        self.bridge = 2504
+        assert prefix <= self.bridge // 2 - 1
+        assert self.bridge + 10 <= 2 * (1276 + 1)
         linker.order.extend(["directory alias"] * (1276 - prefix))
-        self.reader = 39
-        self.table = self.reader + (AUX >> 8)
-        assert self.table == 98
+        self.reader = 11
+        self.table = self.reader + (self.bridge >> 8)
+        assert self.table == 20
         self.first = self.table // 2 + 2
         self.count = 32767 - self.first
-        self.coverage = self.table + AUX
+        self.coverage = self.table + ALIAS
         assert INDEX == BASE + self.first + 1
         assert INDEX + self.count == 32768
         linker.directory = self
@@ -41,14 +49,19 @@ class Directory:
             pack_into(f">{len(args)}H", head, at, *args)
 
         # Each word also serves as an offset in the LookupList. Every such
-        # offset names a complete, inactive lookup at 2, 256, AUX, or count.
+        # offset names a complete lookup. The low byte of the offset at
+        # +10 and the next seven bytes make the eight-byte reader header.
+        # Its subtable offset, 9, is the high byte of the offset at +18.
+        # That offset points to five unused directory entries at +2504,
+        # forming an inactive lookup like those at +2 and +256.
         from boot import RESERVED
         put(2, *([2] * RESERVED))
         put(2, 2, 2, 2, AUX, AUX)
         put(256, 2, 2, 2, AUX, AUX)
-        put(self.reader - 1, AUX, 256, 256, 256, AUX)
-        assert head[self.reader:self.reader + 8] == w(1, 1, 1, AUX >> 8)
-        put(self.table, 2, AUX, self.count)
+        put(self.bridge, 2, 2, 2, ALIAS, ALIAS)
+        put(self.reader - 1, AUX, 256, 256, 256, self.bridge)
+        assert head[self.reader:self.reader + 8] == w(1, 1, 1, self.bridge >> 8)
+        put(self.table, 2, ALIAS, self.count)
         assert self.table + 6 == 2 + 2 * self.first
         assert self.table + 6 + 2 * self.count == 65536
 
@@ -75,22 +88,29 @@ def auxiliary():
 
 def link_control(linker, actions, controller, first, start):
     d = linker.directory
-    assert start <= AUX, (start, AUX)
+    assert start <= CONTROL < AUX - 14, (start, CONTROL)
     assert first == RAM_BASE
-    heads = {"memory": d.reader, "directory": d.reader, "directory alias": d.count}
-    for name in ("memory", "directory"):
-        linker.pos[name, 0] = linker.ll + d.table
+    heads = {"memory": CONTROL, "directory": d.reader, "directory alias": ALIAS}
+    linker.pos["directory", 0] = linker.ll + d.table
+    linker.pos["memory", 0] = linker.ll + CONTROL + 8
     layer = bytearray(END - start)
 
     def put(pos, data):
         assert start <= pos and pos + len(data) <= END
         layer[pos - start:pos - start + len(data)] = data
 
+    # These two arrays overlap. Word indices remain relative to LookupList.
+    # A reader's Coverage also lies in its own replacement array.
+    meta = d.coverage + 48
+    put(CONTROL, w(1, 0, 1, 8, 2, meta - CONTROL - 8, 32768 - FIRST_CONTROL_WORD))
+    put(meta, coverage(range(FIRST_CONTROL_WORD, 32768)))
     put(AUX, auxiliary())
+    put(d.bridge + ALIAS, multiple({301: [301]}))
     put(d.coverage, coverage(range(INDEX, INDEX + d.count)))
-    # The substitution count is itself one of the reserved LookupList
-    # offsets. Give it a harmless identity lookup in an unused gap.
-    put(d.count, w(1, 0, 1, 8, 1, 6, 0, 1, 1, 301))
+    # The Coverage offset and substitution count both serve as lookup
+    # offsets. Give each an identity lookup in an unused gap.
+    for addr in (heads["directory alias"], d.count):
+        put(addr, w(1, 0, 1, 8, 1, 6, 0, 1, 1, 301))
     pos = ARENA
     for name in [controller, *actions]:
         kind, (body,) = linker.ops[name]
@@ -99,5 +119,5 @@ def link_control(linker, actions, controller, first, start):
         linker.pos[name, 0] = linker.ll + pos + 8
         put(pos + 8, body)
         pos += 8 + len(body)
-    assert pos <= d.count, pos - ARENA
+    assert pos <= ALIAS, pos - ARENA
     return heads, layer

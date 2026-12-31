@@ -1,7 +1,7 @@
 """Compile the control interpreter. Frames consist entirely of live glyphs."""
 from machine import PC, PC_CAPACITY, HOST, SELECT, PENDING, VP, REPEAT
 from tables import ctx, w, coverage, multiple, single as single_table
-from native import PAGES
+from native import PAGES, FIRST_CONTROL_WORD, ADVANCE
 
 ANY = range(65534)
 NZ = range(1, 65534)
@@ -114,12 +114,32 @@ def compile_reader(linker, mem, root):
 
     # Word pointers in the first 128 KiB select either page directly.
     # Explicit bank selectors address one page and its successor.
+    directory = linker.first["directory"]
     pages = [mem] + [linker.first[f"memory {k}"] for k in range(1, PAGES)]
     readers = {}
 
+    # A previously read word may itself look like a page selector. In
+    # that case a class-zero gap will not match. Bring a copy of the
+    # page next to the address and try the same dispatch without a gap.
+    # Pad the temporary frame so that every load can share one transfer.
+    def bank_tables(col):
+        direct = page_dispatch(pages[2:], col)
+        if col == 1:
+            return [direct]
+        if "vm adjacent" not in linker.first:
+            put("adjacent", 5, page_dispatch(pages[2:], 1))
+        slot = 13
+        pad = slot - col - 1
+        assert pad >= 0
+        ops = copy(1) * pad + copy(0) + add(0, -BANK)
+        ops += copy(slot) + [(slot, clear)] + add(slot, BANK) + move(0, slot, bits=8)
+        ops += [(slot, linker.first["vm adjacent"])] + drop(slot) + drop(0) + drop(1, pad)
+        fallback = context({0: range(BANK + 2, BANK + PAGES), col: ANY}, ops)
+        return [direct, fallback]
+
     def fetch(i):
         if i not in readers:
-            tests = []
+            tests = [context({0: 0, i - 3: range(FIRST_CONTROL_WORD)}, [(i - 3, directory)])]
             for high in range(2):
                 g = {0: 0, i - 3: range(32768 * high, min(65534, 32768 * (high + 1)))}
                 ops = add(i - 3, -2 * high) + [(i - 3, pages[high])]
@@ -129,11 +149,17 @@ def compile_reader(linker, mem, root):
             # This also covers the actual memory readers, whose arrays
             # start on the following page after a six-byte header.
             col = i - 3
-            next_page = put(f"across {i}", 5, page_dispatch(pages[2:], col))
+            banks = bank_tables(col)
+            next_page = put(f"across {i}", 5, banks)
             cross = add(col, -32768) + add(0, 1) + [(0, next_page)] + add(0, -1)
             tests.append(context({0: range(BANK + 1, BANK + PAGES - 1), col: range(32768, 65534)}, cross))
             tests.append(context({0: BANK + 1, col: range(32768)}, add(col, 32766) + [(col, pages[1])]))
-            tests.append(page_dispatch(pages[2:], col))
+            if col == 1:
+                # The one-word load has no gap. Try an explicit bank
+                # first, while checking overflow before direct access.
+                tests = [tests[-2], *banks, *tests[:-2], tests[-1]]
+            else:
+                tests.extend(banks)
             readers[i] = put(f"fetch {i}", 5, tests)
         return (3, readers[i])
 
@@ -155,7 +181,11 @@ def compile_reader(linker, mem, root):
                            for a in range(0, 65534, 5800)])
 
     dup = unary("duplicate", lambda x:[x, x])
-    pop = unary("pop", lambda x:[])
+    # All deletion rows point to the same empty sequence.
+    def deletions(glyphs):
+        end = 6 + 2 * len(glyphs)
+        return w(1, end + 2, len(glyphs)) + w(end) * len(glyphs) + w(0) + coverage(glyphs)
+    pop = put("pop", 2, [deletions(range(a, min(a + 22000, 65534))) for a in range(0, 65534, 22000)])
 
     def drop(start, count=1):
         return [(start, pop)] * count
@@ -183,15 +213,33 @@ def compile_reader(linker, mem, root):
     half = put("halve", 1, [
         w(2, 6 + len(r) * 2, len(r), *(n // 2 for n in r)) + coverage(r)
         for r in (range(22000), range(22000, 44000), range(44000, 65534))])
-    enter = add(4, 1) + [(4, mem), (4, half)]
-    enter += copy(4) + [(4, mem)] + copy(5) + add(5, 2) + [(5, mem)] + copy(6) + add(6, 3)
+    enter = add(4, 1) + [(4, directory), (4, half)]
+    # Bundle the small address calculations for consecutive fields.
+    # These are arithmetic offsets. Only the following reads supply data.
+    # There is no stored mapping from an offset to a target. For small
+    # offsets it is cheaper to expand a cursor into several consecutive
+    # addresses in one substitution. Outside these ranges use normal adds.
+    header_limit = 12000
+    cursor_limit = 9800
+
+    def pointers(label, first, last, offsets):
+        chunk = 3000
+        return put(label, 2, [
+            multiple({x: [x + d for d in offsets] for x in range(a, min(a + chunk, last))})
+            for a in range(first, last, chunk)])
+    fan = pointers("header pointers", 0, header_limit, [0, 2, 3, 4, 0, 0])
+    enter += choice("header",
+        ({4: range(header_limit)}, [(4, fan), (4, directory), (5, directory)]),
+        ({4: ANY}, copy(4) + [(4, directory)] + copy(5) + add(5, 2) + [(5, directory)]
+         + copy(6) + add(6, 3) + copy(6) + add(7, 1) + copy(8)))
 
     # [kind, remaining, cursor, header, table, ...]
-    sub = [(5, decrements[1])] + copy(6) + [(6, mem)] + add(7, 1) + copy(8) + advance(6, 9) + drop(6)
+    retry = copy(6) + add(7, 1) + copy(8)
+    sub = [(5, decrements[1]), (6, directory)] + advance(6, 9) + drop(6)
     sub += field(8)
     step += choice("subtable",
         ({1: ENTER, 8: ANY}, enter + sub + transition(ENTER, COV)),
-        ({1: SUB, 5: NZ, 8: ANY}, sub + transition(SUB, COV)))
+        ({1: SUB, 5: NZ, 8: ANY}, retry + sub + transition(SUB, COV)))
 
     # ExtensionSubst. Keep the high word, normalize the low word in
     # glyph units, and propagate the carry to obtain the reader number.
@@ -212,7 +260,7 @@ def compile_reader(linker, mem, root):
     # [8 format, 9 Coverage offset, 10 table, 11 index, 12 cursor, 13 left, 14 tape]
     coverage_offset = choice("format",
         ({4: 5, 8: 3, 9: ANY}, field(9, 3)),
-        ({3: 0, 9: range(52, 32767)}, copy(9) + add(9, 1) + [(9, mem)]),
+        ({3: 0, 9: range(FIRST_CONTROL_WORD, 32767)}, copy(9) + add(9, 1) + [(9, mem)]),
         ({9: ANY}, field(9, 1)))
     setup = coverage_offset + copy(10) + advance(9, 10)
     # Consecutive reads can share one page check. At an edge or on
@@ -220,13 +268,16 @@ def compile_reader(linker, mem, root):
     def consecutive(name, reg, count):
         local, general = [], []
         for i in range(count):
-            local += copy(reg+i) + add(reg+i, i) + [(reg+i, mem)]
-            general += field(reg+i, i)
+            local += copy(reg + i) + add(reg + i, i) + [(reg + i, mem)]
+            general += field(reg + i, i)
+        span = pointers("pointers " + name, FIRST_CONTROL_WORD, cursor_limit, range(count + 1))
+        fast = [(reg, span)] + [(reg + i, mem) for i in range(count)]
         return choice(name,
-            ({3: 0, reg: range(52, 32769 - count)}, local),
-            ({reg: ANY}, general))
+            ({3: 0, reg: range(FIRST_CONTROL_WORD, cursor_limit)}, fast),
+            ({3: 0, reg: range(FIRST_CONTROL_WORD, 32769 - count)}, local + add(reg + count, count)),
+            ({reg: ANY}, general + add(reg + count, count)))
 
-    setup += consecutive("coverage header", 10, 2) + add(12, 2) + transition(COV, SEARCH)
+    setup += consecutive("coverage header", 10, 2) + transition(COV, SEARCH)
     step += when("coverage", COV, 10, extend + setup)
 
     # [9 row, 10 style, 11 items, 12 coverage cursor, 13 table]
@@ -261,8 +312,9 @@ def compile_reader(linker, mem, root):
         *[({2: range(8611 + x, 8643), 12: 8611 + x}, boundaries[x])
           for x in range(1, LIMIT)])
     bias = 12000
+    point = pointers("point cursor", FIRST_CONTROL_WORD, cursor_limit, [0, 1])
     one = [(11, decrements[1])] + field(12) + add(13, 1)
-    span = [(11, decrements[1])] + consecutive("coverage range", 12, 3) + add(15, 3)
+    span = [(11, decrements[1])] + consecutive("coverage range", 12, 3)
     extra = []
     for col in (12, 13):
         extra += choice(f"high bound {col}", ({col: range(16384, 65534)}, [(col, clear)] + add(col, 16384)))
@@ -298,6 +350,8 @@ def compile_reader(linker, mem, root):
     probe = choice("member",
         ({1: SEARCH, 4: 5, 8: 4, 10: 1, 11: NZ, 13: ANY}, one + counter_point),
         ({1: SEARCH, 4: 5, 8: 4, 10: 2, 11: NZ, 13: ANY}, span + counter_range + shift_range),
+        ({1: SEARCH, 3: 0, 10: 1, 11: NZ, 12: range(FIRST_CONTROL_WORD, cursor_limit), 13: ANY},
+         [(11, decrements[1]), (12, point), (12, mem)]),
         ({1: SEARCH, 10: 1, 11: NZ, 13: ANY}, one),
         ({1: SEARCH, 10: 2, 11: NZ, 13: ANY}, span + shift_range))
     accepted = transition(SEARCH, HIT)
@@ -355,26 +409,86 @@ def compile_reader(linker, mem, root):
     # Format 3 has an array of Coverage offsets, one per input.
     more = field(10, 4) + copy(11) + advance(10, 11)
     more += drop(10) + field(10) + field(11, 1) + add(12, 2)
-    # [9 row 10 style 11 items 12 cursor 13 table 14 index 15 rec 16 left 17 input 18 counter]
-    more += [(2, clear)] + copy(18) + move(18, 2) + drop(18)
-    more += add(8, 1)
-    more += transition(HIT, SEARCH)
-    restore = [(2, clear)] + copy(14) + move(14, 2) + drop(14)
+    # A nested frame saves a page between the caller and the tape.
+    # Both the top-level and nested patterns may test any second glyph.
+    def reload(cell):
+        return [(2, clear)] + copy(cell) + move(cell, 2) + drop(cell)
+
+    more += choice("second input",
+        ({14: 2, 18: ANY}, reload(18)),
+        ({14: 0, 19: ANY}, reload(19)))
+    more += add(8, 1) + transition(HIT, SEARCH)
+    restore = choice("first input",
+        ({11: 2, 14: ANY}, reload(14)),
+        ({11: 0, 15: ANY}, reload(15)))
     inspect = choice("width",
         ({10: 1, 15: ANY}, drop(10) + basic3 + transition(HIT, ISSUE)),
-        ({10: 2, 16: range(8611, 8643)}, drop(10) + more),
+        ({10: 2, 12: 2, 16: ANY}, drop(10) + more),
+        ({10: 2, 12: 0, 17: ANY}, drop(10) + more),
         ({15: ANY}, drop(8, 4) + transition(HIT, MISS)))
-    step += choice("format 3",
+    indexed = choice("indexed",
+        ({1: HIT, 3: 0, 4: (2, 4, 5), 8: 1, 9: 0, 10: range(FIRST_CONTROL_WORD, 32765)},
+         drop(9) + copy(9) + add(9, 3) + [(9, mem)]),
+        ({1: HIT, 4: (2, 4, 5), 8: 1, 10: ANY}, select))
+    # ContextSubst format 2 admits a first glyph by Coverage, then
+    # dispatches by ClassDef instead of by the Coverage index. Resolve
+    # each class from the current subtable and restore the target before
+    # applying the records. Class zero also covers unassigned glyphs.
+    # [9 scratch, 10 style, 11 first or count, 12 class pointer, 13 table]
+    classify = [(9, clear)] + field(10, 2) + copy(11) + advance(10, 11)
+    classify += drop(10) + field(10) + field(11, 1)
+    # ClassDef format 1. A dense array is a single interval starting
+    # at startGlyphID. Convert the glyph ID into an array position.
+    # [12 lo, 13 hi, 14 index, 15 cursor]
+    dense = field(12, 2) + copy(11) * 2 + add(14, -1)
+    dense += move(14, 13, zero=True) + add(15, 3) + counter_range + shift_range
+    watch = choice("watch class array", ({2: range(8611, 8643)}, boundaries[LIMIT]))
+    get_class = watch + move(14, 15) + read(15) + drop(9, 6)
+    dense += choice("class index",
+        ({12: range(129), 13: range(128, 192), 15: ANY}, relative + get_class),
+        ({12: range(bias + 1), 13: range(bias, 65534), 15: ANY},
+         add(14, bias) + move(12, 14, sign=-1) + get_class),
+        ({15: ANY}, drop(10, 6)))
+    # ClassDef format 2. Reuse the Coverage range test, but return the
+    # constant class of the matching range rather than a relative index.
+    # Preserve the class word across normalization of distant intervals.
+    # On a hit, slot 10 is once again the subtable pointer. Keep an
+    # explicit search state to avoid mistaking a pointer for a format.
+    SEARCH_CLASS = 15
+    hit_class = drop(9, 6) + drop(10) + transition(SEARCH_CLASS, HIT)
+    peek = span + copy(14) + counter_range + shift_range
+    peek += choice("test class range",
+        ({12: range(129), 13: range(128, 192), 16: ANY}, hit_class),
+        ({12: range(bias + 1), 13: range(bias, 65534), 16: ANY}, hit_class),
+        ({16: ANY}, drop(12, 4)))
+    check_class = choice("next class range", ({1: SEARCH_CLASS, 11: NZ, 12: ANY}, peek))
+    more_class = choice("class block", ({1: SEARCH_CLASS, 11: NZ, 12: ANY}, check_class * 8))
+    sparse = add(12, 2) + transition(HIT, SEARCH_CLASS) + more_class * 6
+    sparse += when("default class", SEARCH_CLASS, 13, drop(10, 3) + transition(SEARCH_CLASS, HIT))
+    classify += choice("class format",
+        ({10: 1, 12: ANY}, dense), ({10: 2, 12: ANY}, sparse))
+    # Resolve the leading class and retain its rule-set offset at 11.
+    classes = classify + copy(10) + add(11, 4) + move(9, 11) + read(11)
+    # [9 scratch, 10 table, 11 set offset, 12 index, 15 tape, 16 next]
+    # Store class+2 at position 8. Zero means no second glyph and one
+    # is reserved for exact comparisons in ContextSubst format 1.
+    second = [(2, clear)] + copy(16) + move(16, 2) + drop(16)
+    second += classify + add(9, 2) + [(2, clear)] + copy(15) + move(15, 2) + drop(15)
+    classes += choice("second class", ({11: NZ, 16: ANY}, second), ({9: ANY}, [(9, clear)]))
+    classes += drop(8)
+    class_start = advance(10, 9) + drop(10) + field(9) + copy(10) + add(10, 1)
+    classes += choice("class set",
+        ({10: 0}, drop(8, 3) + transition(HIT, MISS)),
+        ({10: NZ}, class_start + transition(HIT, RULE)))
+    step += choice("context header",
+        ({1: HIT, 4: 5, 8: 2, 14: ANY}, classes),
         ({1: HIT, 4: 5, 8: 3, 14: ANY}, field(10, 1) + inspect),
         ({1: HIT, 4: 5, 8: 4, 14: ANY}, restore + basic3 + add(4, 1) + transition(HIT, ISSUE)))
 
-    indexed = choice("indexed",
-        ({1: HIT, 3: 0, 4: (2, 4, 5), 8: 1, 9: 0, 10: range(52, 32765)},
-         drop(9) + copy(9) + add(9, 3) + [(9, mem)]),
-        ({1: HIT, 4: (2, 4, 5), 8: 1, 10: ANY}, select))
-    step += choice("null", ({1: HIT, 4: 5, 9: 0, 10: ANY}, drop(8, 3) + transition(HIT, MISS)))
     begin = advance(9, 10) + drop(9) + field(9) + copy(10) + add(10, 1)
-    step += choice("sets", ({1: HIT, 4: 5, 10: ANY}, begin + transition(HIT, RULE)))
+    step += choice("sets",
+        ({1: HIT, 4: 5, 9: 0, 10: ANY}, drop(8, 3) + transition(HIT, MISS)),
+        ({1: HIT, 4: 5, 10: ANY}, begin + transition(HIT, RULE)))
 
     # [9 rules left, 10 cursor, 11 set, 12 rule, 13 index, ...]
     rule = [(9, decrements[1])] + field(10) + add(11, 1) + copy(12) + advance(10, 13) + drop(10) + field(12)
@@ -387,11 +501,28 @@ def compile_reader(linker, mem, root):
     # A test of that value makes the result dependent on the iteration.
     depends = choice("watch rule", ({0: LIVE, 13: range(8611, 8643)}, boundaries[LIMIT]))
     test2 = field(13, 2) + depends
-    try_second = choice("test second", ({12: 2, 17: ANY}, test2))
-    try_rule = choice("try rule", ({1: RULE, 9: NZ, 12: ANY}, rule + try_second))
+    try_second = choice("test second",
+        ({3: 0, 12: 2, 13: range(FIRST_CONTROL_WORD, 32766), 17: ANY},
+         copy(13) + add(13, 2) + [(13, mem)] + depends),
+        ({12: 2, 17: ANY}, test2))
+    local_rule = [(9, decrements[1]), (10, point), (10, mem)]
+    local_rule += copy(12) + advance(10, 13) + drop(10) + field(12)
+    try_rule = choice("try rule",
+        ({1: RULE, 3: 0, 9: NZ, 10: range(FIRST_CONTROL_WORD, cursor_limit), 12: ANY}, local_rule + try_second),
+        ({1: RULE, 9: NZ, 12: ANY}, rule + try_second))
     take_two = when("accept two", RULE, 18, drop(13) + accept + add(4, 1))
+    # Exact 16-bit comparison using the same scratch distance as
+    # Coverage. Save the cached class for the next candidate.
+    compare = copy(8) + add(8, -2) + copy(14) * 5 + [(8, cancel)] * 8
+    clean = drop(8) + drop(13, 5)
+    reject_two = choice("reject second",
+        ({9: 0, 18: ANY}, drop(8, 7) + transition(RULE, MISS)),
+        ({18: ANY}, drop(12, 3)))
+    compare += choice("class equality",
+        ({8: 0, 19: 0}, clean + take_two), ({19: ANY}, clean + reject_two))
     match = choice("match rule",
         ({1: RULE, 12: 1, 17: ANY}, accept),
+        ({1: RULE, 8: range(2, 65534), 12: 2, 19: ANY}, compare),
         *[({1: RULE, 12: 2, 13: x, 19: x}, take_two) for x in range(8611, 8643)],
         ({1: RULE, 12: 2, 9: 0, 18: ANY}, drop(8, 7) + transition(RULE, MISS)),
         ({1: RULE, 12: 2, 18: ANY}, drop(12, 3)),
@@ -459,9 +590,11 @@ def compile_reader(linker, mem, root):
 
     # [4 record cursor, 5 count, 6 tape] -> [4 id, 5 index, 6 cursor, 7 count, 8 page, 9 tape]
     # Load the pair in the order ID, SequenceIndex.
+    operands = pointers("record pointers", FIRST_CONTROL_WORD, cursor_limit, [1, 0, 2])
     issue = [(5, decrements[1])] + choice("record",
-        ({3: 0, 4: range(52, 32767)}, copy(4) + add(4, 1) + [(4, mem)] + copy(5) + [(5, mem)]),
-        ({5: ANY}, field(4, 1) + field(5))) + add(6, 2)
+        ({3: 0, 4: range(FIRST_CONTROL_WORD, cursor_limit)}, [(4, operands), (4, mem), (5, mem)]),
+        ({3: 0, 4: range(FIRST_CONTROL_WORD, 32767)}, copy(4) + add(4, 1) + [(4, mem)] + copy(5) + [(5, mem)] + add(6, 2)),
+        ({5: ANY}, field(4, 1) + field(5) + add(6, 2)))
     # The return frame contains the parent page as well as its program
     # counter. A child can live several megabytes away from its caller.
     issue += copy(7) + [(8, clear)] + choice("save page",
@@ -488,7 +621,9 @@ def compile_reader(linker, mem, root):
             add(10, 2) + read(10) + move(10, output) + done))
     step += choice("single", *single)
     # [8 format, 9 sequence offset, 10 table, 11 index, 12 cursor, 13 left, 14 parent page, 15 tape]
-    seq = advance(9, 10) + drop(4, 6) + field(4) + add(5, 1) + transition(HIT, EMIT)
+    seq = advance(9, 10) + drop(4, 6) + choice("length",
+        ({3: 0, 4: range(FIRST_CONTROL_WORD, cursor_limit)}, [(4, point), (4, mem)]),
+        ({4: ANY}, field(4) + add(5, 1))) + transition(HIT, EMIT)
     step += choice("sequence", ({1: HIT, 4: 2, 10: ANY}, seq))
     # [4 count, 5 first word, 6 index, 7 cursor, 8 left, 9 parent page, 10 tape]
     # Read the length from the Sequence, then walk its words backwards.
@@ -496,7 +631,12 @@ def compile_reader(linker, mem, root):
     # into the next cell, so the last word copied appears first on tape.
     # Avoid setting up a loop when the sequence fits in one read pair.
     # Both the pair and the loop use the pointer and count from the table.
-    emit = []
+    # A final two-word replacement at tape position zero can leave its
+    # pointer in place. Drop the rest of the finished frame and the old
+    # input, then load the two output glyphs directly into the tape.
+    pair = drop(4) + drop(5, 5) + [(4, point), (4, mem), (5, mem)]
+    emit = [({1: EMIT, 3: 0, 4: 2, 5: range(FIRST_CONTROL_WORD, cursor_limit),
+              6: 0, 8: 0, 10: ANY}, pair + transition(EMIT, DONE))]
     pending = []
     for pos in range(2):
         cell = 10 + pos
@@ -509,17 +649,21 @@ def compile_reader(linker, mem, root):
         position += copy(4) + move(4, cell + 1) + drop(4)
         one_word = [(4, decrements[1])] + add(cell, -1) + copy(cell) + read(cell + 1)
         more_words = choice(f"emit word {pos}", ({4: NZ, cell: ANY}, one_word))
-        batch = choice(f"emit group {pos}", ({4: NZ, cell: ANY}, more_words * 16))
+        # Leave room for the frame fields within one context match.
+        # Each of the three passes can insert four groups of 13 words.
+        batch = choice(f"emit group {pos}", ({4: NZ, cell: ANY}, more_words * 13))
         finish = drop(cell) + done
         commit = choice(f"end sequence {pos}", ({4: 0, cell: ANY}, finish))
-        chunk = batch * 3 + commit
+        chunk = batch * 4 + commit
         guard = {1: EMIT, 6: pos, cell: ANY}
         emit.append((guard, position + chunk))
         pending.append((guard, chunk))
     step += choice("write", *emit)
     payload = step
     step = []
-    restore_miss = choice("restore first input", ({2: range(8611, 8643), 11: ANY}, [(2, clear)] + copy(11) + move(11, 2) + drop(11)))
+    restore_miss = choice("restore first input",
+        ({4: 5, 8: 2, 11: ANY}, reload(11)),
+        ({4: 5, 8: 0, 12: ANY}, reload(12)))
     # If a child exhausts its subtables the enclosing context resumes
     # without changing the tape. Otherwise the next offset is relative
     # to the original header, even after resolving a Type 7 extension.
@@ -596,5 +740,18 @@ def compile_reader(linker, mem, root):
     checkpoint = put("continue", 5, [cleanup, continuation])
     finish = put("finish", 5, cleanup)
     put("retire", 5, ctx([FRAME_TAGS], [(0, checkpoint), (0, finish)]))
+    # Resolve the initial instruction through the last reader. Its Coverage
+    # is also part of its replacement array. The number of ranges (one)
+    # selects the first instruction. Reading the adjacent format (two)
+    # would advance directly to the literal-text instruction instead.
+    # These are ordinary GSUB records. The tick loop has no boot opcode.
+    address = put("reset address", 2, multiple({HOST: [BANK + PAGES - 1, (65518 - 6) // 2 + 1]}))
+    discard = put("discard page", 2, multiple({i: [] for i in [0, *range(BANK + 1, BANK + PAGES)]}))
+    origin = delta(HOST - 2)
+    entry = put("reset", 5, ctx([HOST], [
+        (0, address), (0, readers[4]), (0, discard), (0, origin), (0, ADVANCE), (0, root)
+    ]))
+    frame[PC][4] = entry
+    linker.ops["vm start"] = (2, [multiple(frame)])
     return ["vm execute", "vm continue", "vm retire"]
 

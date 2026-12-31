@@ -4,9 +4,8 @@ from pathlib import Path
 from extend import NEW_ACTION, NEW_PC, insert
 from move import BASE, ROOT, w
 from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
+from native import ADVANCE as POINTER
 from shaper import Layout, SUM, sample, write
-
-POINTER = 56
 
 
 def prepare(data, program):
@@ -53,11 +52,14 @@ def main():
         target, = t.subtables(source, 1)
         assert t.word(target + 4) == delta
         if delta == 1:
-            # The address arithmetic for the subtable cursor really calls it.
-            table = next(t.subtables(program.first["vm subtable"], 5))
-            n, k = t.word(table + 2), t.word(table + 4)
-            start = table + 6 + 2 * n
-            assert w(7, source) in [data[p:p+4] for p in range(start, start + 4*k, 4)]
+            # On entry the decoder increments the directory index.
+            # On a retry it advances the subtable cursor instead.
+            tables = tuple(t.subtables(program.first["vm subtable"], 5))
+            for table, slot in zip(tables, (4, 7), strict=True):
+                n, k = t.word(table + 2), t.word(table + 4)
+                start = table + 6 + 2 * n
+                records = [data[p:p+4] for p in range(start, start + 4*k, 4)]
+                assert w(slot, source) in records
         trial = bytearray(base)
         write(trial, entry, t.word(t.entry(source)))
         images.append(trial)

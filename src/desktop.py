@@ -238,8 +238,16 @@ def ingress(linker):
     code = Code()
     code.label("default")
     code.change({9000 + screen: 9010 + 2 * screen for screen in range(3)})
+    # An empty window is already a complete result. When the normal
+    # continuation would send an empty line through the evaluator,
+    # retire its issue and continuation glyphs with the window header.
+    # Preserve any alternate continuation stored in the shared program.
+    window = len(linker.regions)
     for k in range(6):
-        code.key((9010 + k, glyphs.STOP), glyphs.HOME + k)
+        empty = (9010 + k, glyphs.STOP)
+        for bank in (machine.PENDING, machine.VP):
+            code.key((*empty, machine.SELECT + window, bank + window + 1), glyphs.HOME + k)
+        code.key(empty, glyphs.HOME + k)
     run(linker, "window", code)
 
     code = Code()
@@ -454,6 +462,13 @@ def evaluate(linker):
         code.guard([], {t: func + j}, [lp, glyphs.NUMBERS, rp])
     for i in range(numbers.N):
         code.key((lp, glyphs.VALUE + i, rp), glyphs.VALUE + i)
+    # Collapse completed samples immediately. Further rounds operate on
+    # unresolved expressions only. Keep the final ordinate pass for samples
+    # which complete on the last arithmetic round.
+    for i in range(numbers.N):
+        code.key(
+            (glyphs.BEGIN, glyphs.VALUE + i, glyphs.END), glyphs.DOT + numbers.yrow(i) + 65
+        )
     low = [plus, minus]
     mid = [mul, div]
     heads = [glyphs.BEGIN, lp]

@@ -8,15 +8,14 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-from extend import NEW_ACTION, NEW_PC
 from move import ROOT
-from readers import ADDRESS, install
+from readers import reset
 from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
 from shaper import Layout, MIX, PLOT, sample, version, write
-from split import prepare
+from native import ADVANCE
 
 from arithmetic import SUM
-from interpreter import TAG
+from interpreter import TAG, BANK
 from machine import HOST
 
 
@@ -85,10 +84,10 @@ def check_addition(font, program):
 
 def check_reader(font, program, baseline):
     """Make the inner computer use a reader to read its own Coverage."""
-    trial = prepare(font, program)
-    address, pointer = install(trial)
+    trial = bytearray(font)
+    address, pointer = reset(font, program)
     reader = program.first["memory 127"]
-    write(trial, pointer, reader)
+    assert Layout(font).word(pointer) == BANK + 127
 
     # Locate the same range in the regular font and in the experimental
     # copy. The six-byte header precedes the array of replacements.
@@ -109,12 +108,12 @@ def check_reader(font, program, baseline):
     # At each interpreter tick the frame holds the lookup number and
     # the input glyph. The next call's input is the reader's output.
     calls = []
-    tag = TAG + NEW_PC
+    tag = TAG
 
     def observe(message, ids):
         if tag in ids:
             i = ids.index(tag)
-            if ids[i + 1] == 1:
+            if ids[i + 1] == 1 and int(message.split()[-1]) == i:
                 calls.append((ids[i + 4], ids[i + 2]))
 
     tick = program.first["vm tick"]
@@ -127,11 +126,16 @@ def check_reader(font, program, baseline):
         result = shape(trial, LINE, observe)
         assert result == shape(trial, LINE) == expected
         value = table.word(coverage + 2 * offset)
-        assert calls == [
-            (ROOT, HOST + NEW_PC),
-            (ADDRESS, HOST + NEW_PC),
+        assert (trial == font) == (offset == 1)
+        assert calls[:8] == [
+            (program.first["vm reset"], HOST),
+            (program.first["vm reset address"], HOST),
+            (program.first["vm fetch 4"], BANK + 127),
             (reader, key + offset),
-            (NEW_ACTION, value),
+            (program.first["vm discard page"], BANK + 127),
+            (program.first[f"vm plus {HOST - 2}"], value),
+            (ADVANCE, HOST - 2 + value),
+            (ROOT, HOST - 1 + value),
         ], calls
         print(f"Address {key + offset} returned {value}. Output has {len(result)} glyphs.")
         print("Observed calls as (lookup, input)", calls)

@@ -18,7 +18,7 @@ In a text editor, select **FontComputer** and paste this line with wrapping off.
 BOOTPLOT SIN(X);@F:BOOT6*7=
 ```
 
-Switch fonts to reveal the text again.
+Switch fonts to reveal the text again. You can also [plot two curves](https://nken-eccs.github.io/FontComputer/?doc=curves) and edit the one inside.
 
 ## How it works
 
@@ -33,7 +33,7 @@ A text shaper such as HarfBuzz runs the outer computer by applying the font’s 
 <details>
 <summary><strong>What happens during the second boot?</strong></summary>
 
-Type `BOOT;@F:BOOT`. On the smaller computer, the interpreter reaches instruction 2 and calls the same set of rules, lookup 1304, for instruction 1. That call makes another for instruction 0. The interpreter keeps both return addresses in the line as temporary glyphs.
+Type `BOOT;@F:BOOT`. To choose the first instruction, the interpreter reads one of its own rules. A few steps later, at instruction 2, it calls the same lookup it is running (1304) with instruction 1 as input. That call makes another for instruction 0. The interpreter keeps both return addresses in the line as temporary glyphs.
 
 On the way back, each caller combines the two glyphs returned by its child. It uses the same ligature rules that advance the outer computer. You can [trace the calls and both returns](tests/normal.py) in a single shaping operation with the original TTF.
 
@@ -46,11 +46,13 @@ A substitution can use an input glyph’s position in a list called *Coverage* t
 
 ![Lookup 1442 reads its own Coverage. At index 32756 the format is 2. At the next index the range count is 1.](media/gsub-trace.svg)
 
-In [Read the reader](https://nken-eccs.github.io/FontComputer/?doc=reader), select `32757` to start the inner computer. Step back one word to `32756` and the characters `BOOT3+4=` reappear. The outer graph stays put.
+The original font starts the inner computer at address `32757`. The reader returns `1`, the number of ranges in Coverage. The startup rule uses this value to select instruction 0, which recognizes `BOOT`.
 
-The [experiment](tests/readers.py) adds a test instruction to two temporary copies of the TTF. The copies differ in one 16-bit word. The [browser](web/lookup.js) typesets the same text in each. The editor uses the original font.
+In [Read the reader](https://nken-eccs.github.io/FontComputer/?doc=reader), step back one word to `32756`. Now the reader returns `2`, the format of Coverage. This selects instruction 1 and the characters `BOOT3+4=` reappear. All 138 glyphs of the outer screen stay the same.
 
-[Follow an offset](https://nken-eccs.github.io/FontComputer/?doc=lookup) changes a different word, the address of a rule in the font’s lookup directory. The inner computer follows that address to one of two rules used by the interpreter itself. [See the test](tests/split.py).
+How does the interpreter find lookup 1442? It interprets the page selection rule that it uses to fetch data. The rule’s class definition (`ClassDef`) puts the glyph for page 127 in class 126. That class calls lookup 1442 on the next glyph, the address. [Changing only the class](tests/self_class.py) to 125 sends the same address to lookup 1441.
+
+[Follow an offset](https://nken-eccs.github.io/FontComputer/?doc=lookup) changes the address of a shared increment rule in `LookupList`. Both [experiments](tests/web.py) compare the original TTF with a copy that differs by one 16-bit word. The [browser](web/lookup.js) typesets the same line in each.
 
 </details>
 
@@ -68,9 +70,9 @@ HarfBuzz turns the 27 characters above into 147 glyphs in one pass. The diagram 
 <details>
 <summary><strong>What can the font interpret?</strong></summary>
 
-The [interpreter](src/interpreter.py) follows offsets at shaping time. Its [128 readers](src/native.py) expose every aligned word of GSUB after the first 114 bytes. [One test](tests/words.py) checks all 4,194,252 words. [Another](tests/readers.py) asks the interpreter to read two words of each reader’s own Coverage on pages 1 through 127. Page 0 contains the first reader’s header outside the readable area.
+The [interpreter](src/interpreter.py) reads the actual `LookupList` and follows offsets during shaping. The [directory reader and 128 page readers](src/native.py) expose every aligned word of GSUB after the first 36 bytes. [One test](tests/words.py) checks all 4,194,291 distinct words. [Another](tests/readers.py) runs the inner computer twice per page to read the format and range count of each reader’s own Coverage, including page 0.
 
-The interpreter handles selected forms of single, multiple, ligature, contextual, and extension substitution. It shares a [control program](src/machine.py) of 28 operations with the outer computer. HarfBuzz still applies the underlying arithmetic, drawing, and interpreter rules directly. The program counter has 40 values, and the schedule, stack, and output lengths are bounded.
+Self-interpretation is partial. The directory reader’s own header comes before its replacement array. The interpreter handles selected forms of single, multiple, ligature, contextual, and extension substitution, including [both ClassDef formats](tests/classes.py). The two computers share a [28-instruction program](src/machine.py). HarfBuzz still applies the underlying arithmetic, drawing, and interpreter rules directly. The program counter has 40 values, and the schedule, stack, and output lengths are bounded.
 
 </details>
 
@@ -86,12 +88,15 @@ cmp FontComputer.ttf Rebuilt.ttf
 python tests/run.py
 python tests/normal.py
 python tests/evidence.py
+python tests/self_class.py
+python tests/readers.py
+python tests/curves.py
 python tests/web.py
 ```
 
 The tests use unmodified HarfBuzz 10.2.0. [Relocate a rule](tests/trace.py), [rearrange the program](tests/check.py), or [test recursive calls](tests/recurse.py). After a compatible rebuild, `python tests/web.py --write` regenerates the browser experiments.
 
-Use an editor that shapes the entire line together. If your browser splits a line at spaces, try `BOOTPLOTSIN(X);@FontComputer:BOOT6*7=`. For display, the web editor expands `;@F:` to `;@FontComputer:` and removes the space after `PLOT` if needed. Copy and Save keep the original text. Some versions of Chrome omit curves when both computers plot at once. The [nested example](https://nken-eccs.github.io/FontComputer/?doc=nested) pairs a plot with a calculator.
+Use an editor that shapes the entire line together. If your browser splits a line at spaces, try `BOOTPLOTSIN(X);@FontComputer:BOOT6*7=`. For display, the web editor expands `;@F:` to `;@FontComputer:` and removes the space after `PLOT` if needed. Copy and Save keep the original text. The [two-curve example](https://nken-eccs.github.io/FontComputer/?doc=curves) uses the full name to give the shaper more room to complete the calculations.
 
 The calculator accepts up to 30 characters after `BOOT` and runs up to 16 reduction rounds. The plotter samples 128 points.
 

@@ -1,12 +1,12 @@
 'use strict';
 
-// The editor keeps the original TTF. Each experiment builds a pair of
-// temporary fonts. The browser typesets the same text in both.
+// The editor keeps the original TTF. The browser compares the same
+// line in that font and in a copy with one word changed.
 async function loadCopies(mode) {
   const source = document.querySelector('link[as=font]').href;
   const [buffer, fixture] = await Promise.all([
     fetch(source).then((r) => r.arrayBuffer()),
-    fetch('web/lookup.json?56ef30ce').then((r) => r.json()),
+    fetch('web/lookup.json?ae622365').then((r) => r.json()),
   ]);
   if (window.crypto.subtle) {
     const hash = await crypto.subtle.digest('SHA-256', buffer);
@@ -14,20 +14,17 @@ async function loadCopies(mode) {
     if (hex !== fixture.sha256) throw Error('The font and experiment do not match.');
   }
 
-  // tests/web.py exports the shared setup for tests/split.py and tests/readers.py.
   const test = fixture[mode];
-  const base = new DataView(buffer);
-  for (const [position, ...words] of [...fixture.common, ...test.patches]) {
-    words.forEach((word, i) => base.setUint16(position + 2 * i, word));
-  }
+  const original = new DataView(buffer).getUint16(test.position);
+  if (!test.values.includes(original)) throw Error('The font and experiment do not match.');
 
   // This 16-bit field is the only difference within a pair.
   const copies = await Promise.all(
     test.values.map(async (value) => {
-      const copy = buffer.slice(0);
-      new DataView(copy).setUint16(test.position, value);
+      const copy = value === original ? buffer : buffer.slice(0);
+      if (value !== original) new DataView(copy).setUint16(test.position, value);
       const face = await new FontFace('Experiment' + mode + value, copy).load();
-      return { face, value };
+      return { face, value, original: value === original };
     }),
   );
   return { copies, lookup: test.lookup };
@@ -76,7 +73,7 @@ async function showLookup(mode = 'lookup') {
   options.setAttribute('aria-label', mode === 'lookup' ? 'Byte offset' : 'Word address');
   options.replaceChildren();
   canvas.hidden = true;
-  status.textContent = 'Loading the two copies…';
+  status.textContent = 'Loading the font…';
   try {
     const { copies, lookup } = await loadCopies(mode);
     if (run !== runNumber) return;
@@ -97,7 +94,8 @@ async function showLookup(mode = 'lookup') {
       if (Math.abs(ctx.measureText(text).width - canvas.width) > canvas.width * 0.012)
         throw Error('Incompatible shaper');
       ctx.fillText(text, 0, (em * 1760) / 512);
-      status.textContent = experiment.captions[index];
+      const label = copies[index].original ? 'Original font. ' : 'One word changed. ';
+      status.textContent = label + experiment.captions[index];
       [...options.children].forEach((item, i) => {
         item.setAttribute('aria-pressed', String(i === index));
       });
@@ -114,16 +112,17 @@ async function showLookup(mode = 'lookup') {
     copies.forEach(({ value }, i) => {
       const button = document.createElement('button');
       button.textContent = String(value);
-      button.setAttribute('aria-pressed', String(i === 0));
+      button.setAttribute('aria-pressed', String(copies[i].original));
       button.onclick = () => show(i);
       options.append(button);
     });
+    show(copies.findIndex((item) => item.original));
     canvas.hidden = false;
   } catch (error) {
     if (run !== runNumber) return;
     releaseCopies();
     const messages = {
-      'No visible change': 'The two copies look identical in this browser.',
+      'No visible change': 'The two fonts look identical in this browser.',
       'Incompatible shaper': 'This browser split the line into separate runs.',
       'The font and experiment do not match.': 'The font and experiment do not match. Please reload.',
       'SyntaxError': 'This browser could not load the modified fonts.',

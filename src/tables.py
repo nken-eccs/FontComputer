@@ -179,12 +179,13 @@ class Linker:
         self.ll = 10
         script = 22600
         feature = script + len(sl)
-        assert feature + len(f) <= 32716
+        from native import ALIAS, PAGES, link_control
+        from boot import RESERVED
+
+        assert feature + len(f) <= ALIAS
         lead = w(1, 0, self.ll + script, self.ll + feature, self.ll)
         n = self.count + len(self.order)
         hsize = 2 + 2 * n
-        from native import link_control
-        from boot import RESERVED
 
         heads, layer = link_control(self, *self.control, hsize)
         native = set(heads)
@@ -195,7 +196,6 @@ class Linker:
         # 6-byte prefix is the very end of the preceding bank. The first
         # extra reader uses an ordinary header. Later ones use Type 7.
         page = 1 << 16
-        from native import PAGES
         pages = [f"memory {i}" for i in range(1, PAGES)]
         direct, *indirect = pages
         for i, name in enumerate(pages, 1):
@@ -270,6 +270,9 @@ class Linker:
         old = [2] * RESERVED + [heads[i] for i in range(RESERVED, self.count)]
         head = bytearray(w(n, *old, *(heads[k] for k in self.order))) + layer
         self.directory.populate(head)
+        # The inner entry point and the address adder use the very same rule.
+        from native import ADVANCE
+        pack_into(">H", head, 2 + 2 * ADVANCE, heads["vm plus 1"])
         ext = bytearray()
         for key, kind, targets in packets:
             assert heads[key] == len(head)

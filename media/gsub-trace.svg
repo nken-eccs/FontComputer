@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460" viewBox="0 0 1000 460"
      role="img" aria-labelledby="title description">
   <title id="title">How lookup 1442 reads its own Coverage table</title>
-  <desc id="description">In the page 127 experiment, the replacement array begins 6 bytes into
+  <desc id="description">During the second boot, the replacement array begins 6 bytes into
     a SingleSubst subtable. Its Coverage table begins 65,518 bytes into the same subtable.
     The first two Coverage words are also replacement glyph IDs at indices 32756 and 32757.
     An input glyph of 32756 becomes 2, the format. An input glyph of 32757 becomes 1, the
-    number of ranges. The test uses those values to show BOOT3+4= as text or compute 7
+    number of ranges. The inner computer uses those values to show BOOT3+4= as text or compute 7
     in the inner window. The outer plot remains unchanged.</desc>
   <style>
     text { font-family:Inter,Arial,Helvetica,sans-serif; font-size:23px; fill:#303744 }
@@ -67,5 +67,5 @@
   <rect x="698" y="345" width="228" height="64" fill="#cfece5"/>
   <text x="548" y="387" class="center mono result">BOOT3+4=</text>
   <text x="812" y="387" class="center mono result">7</text>
-  <text x="680" y="441" class="center">The test uses this value to decide whether to boot.</text>
+  <text x="680" y="441" class="center">The value selects the first instruction to run.</text>
 </svg>
