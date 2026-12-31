@@ -96,8 +96,9 @@ class FontLines {
       .map((line) => {
         // Some browsers need the full selector and compact PLOT spelling.
         // Both forms are part of the TTF. Preserve the user's source text.
-        if (!this.compact || !line.startsWith('BOOT')) return line;
-        return line.replace(';@F:', ';@FontComputer:').replaceAll('BOOTPLOT ', 'BOOTPLOT');
+        if (!line.startsWith('BOOT')) return line;
+        const full = line.replace(';@F:', ';@FontComputer:');
+        return this.compact ? full.replaceAll('BOOTPLOT ', 'BOOTPLOT') : full;
       });
     this.px = px;
     this.top = top;
