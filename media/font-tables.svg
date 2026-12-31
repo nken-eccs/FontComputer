@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="784" viewBox="0 0 800 784"
+     role="img" aria-labelledby="title desc">
+  <title id="title">One line through FontComputer.ttf</title>
+  <desc id="desc">In one HarfBuzz shaping call, cmap maps 27 characters to glyph IDs.
+    The required ccmp feature runs GSUB substitutions. The outer plot samples SIN(X)
+    at 128 points. The inner calculator multiplies 6 by 7. The resulting 147 glyphs
+    draw both desktops. The advances add up to 1,792 font units, or 3.5 em.</desc>
+  <defs>
+    <pattern id="paper" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="4" fill="#f5f5f9"/>
+      <path d="M0 0h1v1H0zM2 2h1v1H2z" fill="#b8b9c9"/>
+    </pattern>
+    <pattern id="lines" width="2" height="4" patternUnits="userSpaceOnUse">
+      <rect width="2" height="1.5" fill="#242329"/>
+    </pattern>
+    <style>
+      text { fill:#202026; font-size:17px; font-family:Arial,Helvetica,sans-serif }
+      .center { text-anchor:middle }
+      .bold { font-weight:bold }
+      .mono, .tag { font-family:'Courier New',monospace; font-weight:bold }
+      .tag { font-size:21px }
+      .heading { font-weight:bold; font-size:21px }
+      .label { font-size:16px; fill:#454454 }
+      .white { fill:#fffefa }
+      .edge { fill:none; stroke:#242329; stroke-width:2 }
+      .arrow { fill:none; stroke:#242329; stroke-width:2; marker-end:url(#tip) }
+    </style>
+    <marker id="tip" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0 0L6 3 0 6Z" fill="#242329"/>
+    </marker>
+  </defs>
+  <rect width="800" height="784" fill="url(#paper)" rx="8"/>
+  <rect x="24" y="24" width="760" height="744" fill="#242329"/>
+  <rect x="20" y="20" width="760" height="744" fill="#fffefa" stroke="#242329" stroke-width="2"/>
+  <rect x="31" y="32" width="738" height="19" fill="url(#lines)"/>
+  <rect x="207" y="26" width="386" height="30" fill="#fffefa"/>
+  <text x="400" y="49" class="heading center">One line through FontComputer.ttf</text>
+
+  <!-- The two colored runs share a single shaping buffer. -->
+  <rect x="20" y="64" width="760" height="54" fill="#242329"/>
+  <text x="94" y="97" class="white center mono">hb_shape</text>
+  <text x="473" y="99" class="center mono" style="font-size:24px"><tspan fill="#bfdbfc">BOOTPLOT SIN(X)</tspan><tspan fill="#fffefa">;@F:</tspan><tspan fill="#ffdb93">BOOT6*7=</tspan></text>
+
+  <rect x="21" y="118" width="146" height="645" fill="#efeff4"/>
+  <path d="M167 118V764 M20 207H780 M20 555H780 M20 624H780 M20 693H780" class="edge"/>
+  <g class="center">
+    <text x="94" y="157" class="tag">cmap</text>
+    <text x="94" y="181" class="label">27 characters</text>
+    <text y="153" class="tag"><tspan x="244.8">B</tspan><tspan x="285.6">O</tspan><tspan x="326.4">O</tspan><tspan x="367.2">T</tspan></text>
+    <text x="306" y="184" class="mono">100 101 101 102</text>
+    <text y="153" class="tag"><tspan x="412.8">;</tspan><tspan x="453.6">@</tspan><tspan x="494.4">F</tspan><tspan x="535.2">:</tspan></text>
+    <text x="474" y="184" class="mono">459 464 470 458</text>
+    <text y="153" class="tag"><tspan x="580.8">6</tspan><tspan x="621.6">*</tspan><tspan x="662.4">7</tspan><tspan x="703.2">=</tspan></text>
+    <text x="642" y="184" class="mono">454 442 455 461</text>
+  </g>
+  <path d="M390 134v58M558 134v58" stroke="#afafbc"/>
+
+  <!-- DFLT's default language system requires feature 0, ccmp. -->
+  <g class="center">
+    <text x="94" y="248" class="tag">GSUB</text>
+    <text x="94" y="272" class="label">Substitution</text>
+    <path d="M44 294h100 M44 478h100" stroke="#b9b8c6"/>
+    <text x="94" y="324" class="bold">Type 2</text>
+    <text x="94" y="345" class="label">Expand</text>
+    <text x="94" y="378" class="bold">Type 4</text>
+    <text x="94" y="399" class="label">Combine</text>
+    <text x="94" y="432" class="bold">Type 8</text>
+    <text x="94" y="453" class="label">Reverse scan</text>
+    <text x="258" y="244" class="tag">DFLT</text>
+    <text x="452" y="244" class="tag">ccmp</text>
+    <text x="655" y="244" class="tag">LookupList</text>
+    <text x="258" y="269" class="label">Default script</text>
+    <text x="452" y="269" class="label">5,499 references</text>
+    <text x="655" y="269" class="label">6,727 entries</text>
+  </g>
+  <path d="M503 238h65" class="arrow"/>
+  <path d="M301 238h102" class="arrow"/>
+  <text x="474" y="302" class="center">The required ccmp feature applies lookups in a fixed order.</text>
+  <path d="M622 313v15" class="arrow"/>
+  <path d="M322 313v15" class="arrow"/>
+
+  <!-- The plot is traced from the 127 segment IDs returned for the example. -->
+  <rect x="185" y="334" width="280" height="150" rx="3" fill="#e6f1fe"/>
+  <rect x="482" y="334" width="280" height="150" rx="3" fill="#fff0d4"/>
+  <path d="M185 334h280v35H185Z" fill="#bfdbfc"/>
+  <path d="M482 334h280v35H482Z" fill="#ffdb93"/>
+  <g class="center">
+    <text x="325" y="358" class="mono">PLOT SIN(X)</text>
+    <text x="622" y="358" class="mono">6 * 7 =</text>
+    <text x="325" y="395">128 samples → 127 strokes</text>
+    <text x="622" y="395">Carry 4, write 2</text>
+  </g>
+  <path d="M203 436H447 M325 407V464" stroke="#859bbd" stroke-dasharray="4 4"/>
+  <polyline points="0,24 1,23 2,21 3,20 4,18 5,17 6,15 7,13 8,11 9,9 10,7 11,5 12,3 13,1 14,0 15,-3
+                 16,-5 17,-6 18,-8 19,-10 20,-12 21,-14 22,-16 23,-18 24,-19 25,-21 26,-22 27,-24 28,-25 29,-26 30,-27 31,-28
+                 32,-29 33,-30 34,-31 35,-31 36,-31 37,-32 38,-32 39,-32 40,-32 41,-32 42,-31 43,-31 44,-30 45,-30 46,-29 47,-28
+                 48,-27 49,-26 50,-25 51,-23 52,-22 53,-20 54,-19 55,-17 56,-15 57,-14 58,-12 59,-10 60,-8 61,-6 62,-4 63,-2
+                 64,0 65,2 66,4 67,6 68,8 69,10 70,12 71,14 72,15 73,17 74,19 75,20 76,22 77,23 78,25 79,26
+                 80,27 81,28 82,29 83,30 84,30 85,31 86,31 87,32 88,32 89,32 90,32 91,32 92,31 93,31 94,31 95,30
+                 96,29 97,28 98,27 99,26 100,25 101,24 102,22 103,21 104,19 105,18 106,16 107,14 108,12 109,10 110,8 111,6
+                 112,5 113,3 114,0 115,-1 116,-3 117,-5 118,-7 119,-9 120,-11 121,-13 122,-15 123,-17 124,-18 125,-20 126,-21 127,-23" transform="translate(206 436) scale(1.87 -.84)"
+            fill="none" stroke="#205591" stroke-width="3" stroke-linejoin="round"
+            vector-effect="non-scaling-stroke"/>
+  <circle cx="326" cy="436" r="4.5" stroke="#fffefa" stroke-width="2" fill="#205591"/>
+
+  <!-- Actual TrueType contours for answer glyphs 19996 and 20006. -->
+  <g transform="translate(622 436) scale(.75 -.75) translate(-514 -1151)" fill="#633a05">
+    <path d="M484 1188H494V1177H484ZM473 1177H494V1167H473ZM463 1167H473V1156H463ZM484 1167H494V1156H484ZM452 1156H463V1146H452ZM484 1156H494V1146H484ZM452 1146H505V1135H452ZM484 1135H494V1124H484ZM484 1124H494V1114H484Z"/>
+    <path d="M535 1188H566V1177H535ZM524 1177H535V1167H524ZM566 1177H577V1167H566ZM566 1167H577V1156H566ZM556 1156H566V1146H556ZM545 1146H556V1135H545ZM535 1135H545V1124H535ZM524 1124H577V1114H524Z"/>
+  </g>
+  <text x="94" y="514" class="center bold">Glyph buffer</text>
+  <text x="94" y="537" class="center label">147 glyphs</text>
+  <rect x="185" y="501" width="280" height="38" fill="#bfdbfc"/>
+  <rect x="482" y="501" width="280" height="38" fill="#ffdb93"/>
+  <text x="325" y="526" class="center mono">5013 … 56147 … 5031</text>
+  <text x="622" y="526" class="center mono">5014 … 19996 20006 5022</text>
+
+  <g class="center">
+    <text x="94" y="584" class="tag">hmtx</text>
+    <text x="94" y="608" class="tag">GPOS</text>
+    <text x="94" y="666" class="mono">loca · glyf</text>
+    <text x="94" y="735" class="mono">COLR · CPAL</text>
+  </g>
+  <text x="192" y="584">Both digits have zero advance. The full line spans 3.5 em.</text>
+  <text x="192" y="608">The kern feature positions BOO on the standalone BOOT screen.</text>
+  <text x="192" y="654" class="bold">Glyph ID → byte offset → outline</text>
+  <text x="192" y="678">Each digit’s outline already contains its screen position.</text>
+  <text x="192" y="724" class="bold">Layer glyphs → palette colors</text>
+  <text x="192" y="748">The renderer paints the desktop one layer at a time.</text>
+</svg>
