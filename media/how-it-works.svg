@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      viewBox="0 0 800 476" width="800" height="476" role="img" aria-labelledby="title desc">
-  <title id="title">One line, two computers, one GSUB program</title>
+  <title id="title">How two computers share a GSUB program</title>
   <desc id="desc">BOOTPLOT SIN(X) draws the outer graph. After ;@F: the inner computer evaluates BOOT6*7=.
     The text shaper runs the outer control records directly. An interpreter in the font reads
     the same records for the inner computer. Both use the same arithmetic and drawing rules.</desc>

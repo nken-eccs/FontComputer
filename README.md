@@ -29,7 +29,7 @@ Switch fonts to reveal the text again.
 Both computers use the same OpenType glyph substitution table (GSUB). HarfBuzz follows the outer control instructions directly. For the inner computer, **the font reads those same instructions as data**.
 
 <details>
-<summary><strong>From text to pixels</strong> · Inside FontComputer.ttf</summary>
+<summary><strong>How text becomes pixels</strong></summary>
 
 HarfBuzz turns the 27 characters above into 147 glyphs in one pass. The diagram uses the 127 resulting curve segments and the outlines of glyphs `19996` and `20006` for **42**.
 
@@ -40,36 +40,36 @@ HarfBuzz turns the 27 characters above into 147 glyphs in one pass. The diagram 
 </details>
 
 <details>
-<summary><strong>How the font reads itself</strong> · Trace one calculator instruction</summary>
+<summary><strong>How the font reads its own instructions</strong></summary>
 
-#### Two paths to lookup 1120
+#### How does each computer find lookup 1120?
 
-Try `BOOT6*7=;@F:BOOT6*7=`. Both windows show **42**. At program counter (PC) 9, both computers read the same two bytes at file offset `0xA71250`. In hex, `04 60` means **1120**.
+Try `BOOT6*7=;@F:BOOT6*7=`. Both windows show **42**. When the program counter (PC) reaches 9, both computers read the same two bytes at file offset `0xA71250`. Those bytes encode **1120** (`04 60` in hex).
 
-- **Outer computer** — HarfBuzz follows `LookupList[1120]` and applies it to glyph `5269`.
-- **Inner computer** — The same bytes occupy a slot in a `SingleSubst` array. Glyph `41446` becomes glyph `1120`. A ligature rule combines the lookup number and PC with the matching conditions to produce a key, glyph `38261`.
+- In the **outer computer**, HarfBuzz follows `LookupList[1120]` and applies the lookup to glyph `5269`.
+- In the **inner computer**, the same bytes occupy a slot in a `SingleSubst` array. Glyph `41446` becomes glyph `1120`. Once the conditions match, a ligature rule combines the lookup number and the PC to produce glyph `38261`.
 
-The font builder creates the index for 28 possible targets. At runtime, the key expands into address glyphs that read the **actual header, Coverage and sequence offset** of lookup 1120. Glyph `5269` falls at index `5269 − 5260 = 9`. Its output sequence starts 116 bytes into the subtable.
+The font builder creates an index for 28 possible targets. At runtime, glyph `38261` expands into addresses that read the header, Coverage and sequence offset from **lookup 1120 itself**. Glyph `5269` falls at index `5269 − 5260 = 9`. Its output sequence starts 116 bytes into the subtable.
 
 ![The outer path follows the lookup list. The inner path uses glyph 38261 to address the same subtable. Glyph 39092 reads the offset, 116 bytes. Glyphs 39138 through 39140 read the count and both output glyphs.](media/gsub-trace.svg)
 
 **Where does the multiplication happen?** The three words `2, 5609, 5509` give a count and two control glyphs. `5609` enables the [calculation rules](src/arithmetic.py#L665-L685). `5509` requests another round. HarfBuzz runs the underlying arithmetic and drawing rules for both windows.
 
-#### Change one word
+#### What happens if you change one word?
 
-Leave `1120` untouched. Each edit below selects the next row and skips decimal formatting. Changing the shared offset affects both windows.
+Both edits leave `1120` intact and select the next row, skipping decimal formatting. The difference is which computer sees the change.
 
-| Edit to a fresh copy of the TTF | Outer | Inner |
-| --- | --- | --- |
-| Shared row offset at `0xA6FFEC` · `116 → 122` | blank | blank |
-| Inner reader’s address at `0xA76F48` · `39092 → 39093` | **42** | blank |
+| Edit to a fresh copy of the TTF | File offset | Outer | Inner |
+| --- | --- | --- | --- |
+| Change the shared row offset from `116` to `122` | `0xA6FFEC` | blank | blank |
+| Move the inner reader from glyph `39092` to `39093` | `0xA76F48` | **42** | blank |
 
 [Shared bytes](src/machine.py#L426-L443) · [Address index](src/machine.py#L463-L515) · [Return values](src/machine.py#L516-L539) · [Loop counter](src/machine.py#L365-L411)
 
 </details>
 
 <details>
-<summary>Build, tests and limits</summary>
+<summary>Build and test FontComputer</summary>
 
 [Change one multiplication rule](tests/run.py#L197) and both answers change. [Skip a calculation](tests/run.py#L217) in the inner interpreter and only its answer disappears.
 

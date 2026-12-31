@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="784" viewBox="0 0 800 784"
      role="img" aria-labelledby="title desc">
-  <title id="title">One line through FontComputer.ttf</title>
+  <title id="title">How FontComputer draws a line of text</title>
   <desc id="desc">In one HarfBuzz shaping call, cmap maps 27 characters to glyph IDs.
     The required ccmp feature runs GSUB substitutions. The outer plot samples SIN(X)
     at 128 points. The inner calculator multiplies 6 by 7. The resulting 147 glyphs
@@ -33,8 +33,8 @@
   <rect x="24" y="24" width="760" height="744" fill="#242329"/>
   <rect x="20" y="20" width="760" height="744" fill="#fffefa" stroke="#242329" stroke-width="2"/>
   <rect x="31" y="32" width="738" height="19" fill="url(#lines)"/>
-  <rect x="207" y="26" width="386" height="30" fill="#fffefa"/>
-  <text x="400" y="49" class="heading center">One line through FontComputer.ttf</text>
+  <rect x="194" y="26" width="412" height="30" fill="#fffefa"/>
+  <text x="400" y="49" class="heading center">How FontComputer draws a line of text</text>
 
   <!-- The two colored runs share a single shaping buffer. -->
   <rect x="20" y="64" width="760" height="54" fill="#242329"/>
@@ -88,7 +88,7 @@
     <text x="325" y="358" class="mono">PLOT SIN(X)</text>
     <text x="622" y="358" class="mono">6 * 7 =</text>
     <text x="325" y="395">128 samples → 127 strokes</text>
-    <text x="622" y="395">Carry 4, write 2</text>
+    <text x="622" y="395">Write 2 and carry 4</text>
   </g>
   <path d="M203 436H447 M325 407V464" stroke="#859bbd" stroke-dasharray="4 4"/>
   <polyline points="0,24 1,23 2,21 3,20 4,18 5,17 6,15 7,13 8,11 9,9 10,7 11,5 12,3 13,1 14,0 15,-3
