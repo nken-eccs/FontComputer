@@ -91,7 +91,7 @@ python tests/web.py
 
 The tests use unmodified HarfBuzz 10.2.0. [Relocate a rule](tests/trace.py), [rearrange the program](tests/check.py), or [test recursive calls](tests/recurse.py). After a compatible rebuild, `python tests/web.py --write` regenerates the browser experiments.
 
-For best results, use an editor that shapes the entire line together. The calculator accepts up to 30 characters after `BOOT` and runs up to 16 reduction rounds. The plotter samples 128 points.
+Use an editor that shapes the entire line together. If your browser splits a line at spaces, try `BOOTPLOTSIN(X);@FontComputer:BOOT6*7=`. The web editor uses this spelling for display on those browsers and keeps your original text for copying. The calculator accepts up to 30 characters after `BOOT` and runs up to 16 reduction rounds. The plotter samples 128 points.
 
 </details>
 

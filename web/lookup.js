@@ -119,9 +119,16 @@ async function showLookup(mode = 'lookup') {
       options.append(button);
     });
     canvas.hidden = false;
-  } catch {
+  } catch (error) {
     if (run !== runNumber) return;
     releaseCopies();
-    status.textContent = 'Could not display the experiment. Try reloading or see the tests on GitHub.';
+    const messages = {
+      'No visible change': 'The two copies look identical in this browser.',
+      'Incompatible shaper': 'This browser split the line into separate runs.',
+      'The font and experiment do not match.': 'The font and experiment do not match. Please reload.',
+      'SyntaxError': 'This browser could not load the modified fonts.',
+    };
+    status.textContent = messages[error.message] || messages[error.name] ||
+      'Could not load the experiment. Please reload the page.';
   }
 }

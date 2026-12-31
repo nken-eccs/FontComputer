@@ -9,7 +9,7 @@ const menus = [...document.querySelectorAll('details')];
 const buttons = [...document.querySelectorAll('[data-doc]')];
 const video = document.querySelector('video');
 const original = {
-  nested: 'BOOTPLOT SIN(X*X);@FontComputer:BOOTPLOT SIN(3X)',
+  nested: 'BOOTPLOT SIN(X);@FontComputer:BOOT3+4=',
   calc: 'BOOT(37+13)*20-1=',
   plot: 'BOOTPLOT SIN(X*X)',
   boot: 'BOOT',

@@ -61,7 +61,10 @@ class FontLines {
     }
     // Some shapers split at spaces. Use the font's compact spelling
     // for the example documents on those systems.
-    if (this.test(256, sample.replaceAll(' ', ''))) return 'compact';
+    if (this.test(256, sample.replaceAll(' ', ''))) {
+      this.compact = true;
+      return 'compact';
+    }
     // Retain native DOM shaping where canvas text shaping is unavailable.
     const probe = document.createElement('span');
     probe.className = 'font-run';
@@ -89,7 +92,13 @@ class FontLines {
     this.lines = text
       .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
       .replace(/　/g, ' ')
-      .split('\n');
+      .split('\n')
+      .map((line) => {
+        // Some browsers need the full selector and compact PLOT spelling.
+        // Both forms are part of the TTF. Preserve the user's source text.
+        if (!this.compact || !line.startsWith('BOOT')) return line;
+        return line.replace(';@F:', ';@FontComputer:').replaceAll('BOOTPLOT ', 'BOOTPLOT');
+      });
     this.px = px;
     this.top = top;
     this.pad = pad;

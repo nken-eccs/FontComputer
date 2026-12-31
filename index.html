@@ -12,9 +12,9 @@
     <link rel="icon" href="web/mark.svg" />
     <link rel="preload" as="font" href="FontComputer.ttf?56ef30ce" type="font/ttf" crossorigin />
     <link rel="stylesheet" href="web/style.css?56ef30ce" />
-    <script src="web/font-line.js?56ef30ce" defer></script>
-    <script src="web/lookup.js?56ef30ce" defer></script>
-    <script src="web/desk.js?56ef30ce" defer></script>
+    <script src="web/font-line.js?56ef30ce-2" defer></script>
+    <script src="web/lookup.js?56ef30ce-2" defer></script>
+    <script src="web/desk.js?56ef30ce-2" defer></script>
   </head>
   <body>
     <svg hidden aria-hidden="true" style="display: none" xmlns="http://www.w3.org/2000/svg">
@@ -266,7 +266,7 @@
           <button data-experiment="lookup">Follow an offset</button>
           <button data-experiment="reader">Read the reader</button>
         </div>
-        <code id="lookup-text">BOOTPLOT SIN(X);@F:BOOT3+4=</code>
+        <code id="lookup-text">BOOTPLOT SIN(X);@FontComputer:BOOT3+4=</code>
         <canvas id="lookup-preview" role="img" aria-label="One line set in the selected copy of FontComputer" hidden></canvas>
         <div class="switch">
           <span id="lookup-label"></span>
@@ -300,8 +300,7 @@
             <strong>Plot.txt</strong> — Replace <code>SIN(X*X)</code> with <code>COS(3X)</code>.
           </li>
           <li>
-            <strong>Nested.txt</strong> — Change <code>SIN(3X)</code> to <code>SIN(5X)</code> in the
-            second window.
+            <strong>Nested.txt</strong> — Change <code>3+4=</code> to <code>6*7=</code> inside the smaller computer.
           </li>
         </ul>
         <h3>Let the font read itself</h3>
@@ -321,7 +320,7 @@
           with <code>(37+13)*20-1=</code> or <code>PLOT SIN(X*X)</code>.
         </p>
         <p>
-          Append <code>;@F:BOOT</code> to open a second computer. Try <code>6*7=</code> inside it.
+          Append <code>;@FontComputer:BOOT</code> to open a second computer. Try <code>6*7=</code> inside it.
         </p>
         <p>
           Text and fonts you open stay in this tab. Choose <strong>File → Save Text</strong> to keep

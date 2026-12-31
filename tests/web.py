@@ -37,7 +37,8 @@ def changes(before, after):
 def verify(data, fixture):
     """Replay the browser's writes and check every glyph on both screens."""
     cmd = "BOOTPLOT SIN(X);@F:BOOT3+4="
-    lines = [cmd, cmd.replace(" ", "")]
+    full = cmd.replace("@F:", "@FontComputer:")
+    lines = [cmd, cmd.replace(" ", ""), full, full.replace(" ", "")]
     left = graph(LEFT, "SIN(X)", lambda x: quantize(sin(x)))
     text = [glyphs.edit(2, c) for c in "BOOT3+4="]
     literal = [glyphs.EDITOR + 5, *text, glyphs.E_CARET + len(text)]
@@ -53,7 +54,7 @@ def verify(data, fixture):
             write(trial, test["position"], value)
             result = sample(trial, lines)[0]
             assert result == dict.fromkeys(lines, tuple(left + right)), (name, value)
-            print(name, value, "matched all glyphs in both spellings.")
+            print(name, value, "matched all glyphs in all four spellings.")
 
 
 def fixture(data):
