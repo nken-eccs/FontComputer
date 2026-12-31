@@ -26,9 +26,33 @@ Switch fonts to reveal the text again.
 
 ![One line splits at the font selector. The text shaper runs the GSUB program for the outer graph. An interpreter in the font reads the same program for the inner calculator.](media/how-it-works.svg)
 
-HarfBuzz, the text shaper, follows instructions in the font’s OpenType glyph substitution table (GSUB) to run the outer computer. To run the inner one, **the font reads those same instructions as data**.
+A text shaper such as HarfBuzz runs the outer computer by applying the font’s glyph substitution rules (GSUB). For the inner computer, some of those rules act as an interpreter. **The font reads the very instructions that started the outer computer.**
 
-[Change two bytes in the font ↗](https://nken-eccs.github.io/FontComputer/?doc=lookup) and watch what happens to the inner computer.
+[Read the reader ↗](https://nken-eccs.github.io/FontComputer/?doc=reader) · [Follow an offset ↗](https://nken-eccs.github.io/FontComputer/?doc=lookup)
+
+<details>
+<summary><strong>What happens during the second boot?</strong></summary>
+
+Type `BOOT;@F:BOOT`. On the smaller computer, the interpreter reaches instruction 2 and calls the same set of rules, lookup 1304, for instruction 1. That call makes another for instruction 0. The interpreter keeps both return addresses in the line as temporary glyphs.
+
+On the way back, each caller combines the two glyphs returned by its child. It uses the same ligature rules that advance the outer computer. You can [trace the calls and both returns](tests/normal.py) in a single shaping operation with the original TTF.
+
+</details>
+
+<details>
+<summary><strong>How can a rule read itself?</strong></summary>
+
+A substitution can use an input glyph’s position in a list called *Coverage* to select a replacement glyph. We placed Coverage inside the very array of replacements it indexes. Each highlighted pair of bytes below is both a field of Coverage and a glyph ID.
+
+![Lookup 1442 reads its own Coverage. At index 32756 the format is 2. At the next index the range count is 1.](media/gsub-trace.svg)
+
+In [Read the reader](https://nken-eccs.github.io/FontComputer/?doc=reader), select `32757` to start the inner computer. Step back one word to `32756` and the characters `BOOT3+4=` reappear. The outer graph stays put.
+
+The [experiment](tests/readers.py) adds a test instruction to two temporary copies of the TTF. The copies differ in one 16-bit word. The [browser](web/lookup.js) typesets the same text in each. The editor uses the original font.
+
+[Follow an offset](https://nken-eccs.github.io/FontComputer/?doc=lookup) changes a different word, the address of a rule in the font’s lookup directory. The inner computer follows that address to one of two rules used by the interpreter itself. [See the test](tests/split.py).
+
+</details>
 
 <details>
 <summary><strong>How text becomes pixels</strong></summary>
@@ -37,30 +61,16 @@ HarfBuzz turns the 27 characters above into 147 glyphs in one pass. The diagram 
 
 ![The cmap maps input characters to glyph IDs. GSUB evaluates both expressions. Metrics, outlines and color layers place the graph and the answer on screen.](media/font-tables.svg)
 
-[Table layout](src/tables.py#L173) · [Plot samples](src/desktop.py#L327) · [Decimal multiplication](src/arithmetic.py#L412) · [Glyph outlines](src/display.py#L69)
+[Table layout](src/tables.py) · [Plot samples](src/desktop.py) · [Decimal multiplication](src/arithmetic.py) · [Glyph outlines](src/display.py)
 
 </details>
 
 <details>
-<summary><strong>How the font reads its own instructions</strong></summary>
+<summary><strong>What can the font interpret?</strong></summary>
 
-#### What happens when an instruction moves?
+The [interpreter](src/interpreter.py) follows offsets at shaping time. Its [128 readers](src/native.py) expose every aligned word of GSUB after the first 114 bytes. [One test](tests/words.py) checks all 4,194,252 words. [Another](tests/readers.py) asks the interpreter to read two words of each reader’s own Coverage on pages 1 through 127. Page 0 contains the first reader’s header outside the readable area.
 
-Both calculators show **7** for `BOOT3+4=;@F:BOOT3+4=`. At instruction 9, both need lookup 1285. HarfBuzz finds it by reading two bytes in the font’s `LookupList`. The font reads those very bytes as the replacement for glyph 43009.
-
-![Entry 1285 and glyph 43009 read the same two bytes. The offset 16348 leads to a lookup, then two more offsets lead to the commands.](media/gsub-trace.svg)
-
-The two bytes `3F DC` mean 16348. The interpreter follows two more offsets of eight bytes each to find the output at 16364. Each address glyph covers two bytes, so each step advances four glyphs. The three words it reads are a count (`2`), a command to calculate (`5609`), and a request to repeat (`5509`).
-
-We [moved the instruction](tests/trace.py) to offset 17102, leaving the original in place. Both calculators still showed **7**. Editing the old instruction had no effect. Editing the new one to skip formatting hid **both** answers.
-
-[Shared bytes](src/native.py) · [Offset arithmetic](src/machine.py#L456) · [Instruction fetch](src/machine.py#L483) · [Loop counter](src/machine.py#L337)
-
-#### Can we change just one computer?
-
-The two [experimental copies](tests/split.py) give the inner computer its own starting point. They differ only in `LookupList[1315]`. Switch between the offsets to see the smaller computer give way to the very letters that started it. The outer curve stays put.
-
-The editor uses the original TTF. The experiment [prepares both copies in memory](web/lookup.js) and asks the browser to typeset the same line in each.
+The interpreter handles selected forms of single, multiple, ligature, contextual, and extension substitution. It shares a [control program](src/machine.py) of 28 operations with the outer computer. HarfBuzz still applies the underlying arithmetic, drawing, and interpreter rules directly. The program counter has 40 values, and the schedule, stack, and output lengths are bounded.
 
 </details>
 
@@ -71,20 +81,17 @@ Use Python 3.12 and the HarfBuzz shared library (`libharfbuzz0b` on Debian).
 
 ```sh
 python -m pip install fonttools==4.61.1
-python src/build.py
+python src/build.py Rebuilt.ttf
+cmp FontComputer.ttf Rebuilt.ttf
 python tests/run.py
-python tests/alias.py
+python tests/normal.py
 python tests/evidence.py
-python tests/extend.py
-python tests/check.py
 python tests/web.py
 ```
 
-The [tests](tests/check.py) compare 34 inputs across 20 layouts. A [separate test](tests/extend.py) adds a rule at instruction 35 without rebuilding the interpreter. Run `python tests/web.py --write` to regenerate the browser fixture after a compatible build.
+The tests use unmodified HarfBuzz 10.2.0. [Relocate a rule](tests/trace.py), [rearrange the program](tests/check.py), or [test recursive calls](tests/recurse.py). After a compatible rebuild, `python tests/web.py --write` regenerates the browser experiments.
 
-**What the font can read.** The interpreter follows the control program shared by the two computers. Its two read windows cover 256 entries of the lookup list and 1,824 bytes of control data. It supports a specific rule format, 40 program counter values, and 28 operations. HarfBuzz directly applies the underlying arithmetic, drawing, and interpreter lookups. The schedule and loop bounds are fixed.
-
-The editor must shape a line as one run. Tests use unmodified HarfBuzz 10.2.0. The calculator allows 30 characters after `BOOT` and 16 reduction rounds. The plotter samples 128 points.
+For best results, use an editor that shapes the entire line together. The calculator accepts up to 30 characters after `BOOT` and runs up to 16 reduction rounds. The plotter samples 128 points.
 
 </details>
 

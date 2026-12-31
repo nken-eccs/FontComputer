@@ -3,7 +3,7 @@ PLOT uses extension lookups. Repeated passes share immutable subtable bytes.
 """
 
 from itertools import groupby
-from struct import pack, unpack
+from struct import pack, pack_into, unpack, unpack_from
 
 
 def words(data):
@@ -172,53 +172,136 @@ class Linker:
 
     def image(self):
         """Resolve byte offsets and return the complete binary GSUB table."""
-        # Script and required feature precede LookupList so its offset budget
-        # can be spent on lookup headers. No byte inside the VM is recompiled.
+        # ScriptList and FeatureList live inside page zero. Their offsets
+        # are measured from GSUB, while bank addresses start at LookupList.
         f = w(1, 0x6363, 0x6D70, 8, 0, len(self.roots), *self.roots)
         sl = w(1, 0x4446, 0x4C54, 8, 4, 0, 0, 0, 0)
-        self.ll = 10 + len(sl) + len(f)
-        lead = w(1, 0, 10, 10 + len(sl), self.ll) + sl + f
+        self.ll = 10
+        script = 22600
+        feature = script + len(sl)
+        assert feature + len(f) <= 32716
+        lead = w(1, 0, self.ll + script, self.ll + feature, self.ll)
         n = self.count + len(self.order)
         hsize = 2 + 2 * n
-        heads = {}
         from native import link_control
-        new, layer = link_control(self, *self.control, hsize)
-        heads.update(new)
+        from boot import RESERVED
+
+        heads, layer = link_control(self, *self.control, hsize)
+        native = set(heads)
         hsize += len(layer)
-        for key, (_, tabs) in self.ops.items():
-            if key in new:
-                continue
+
+        # Readers share the same address glyphs. Each additional bank is
+        # a SingleSubst whose replacement array occupies 65536 bytes. Its
+        # 6-byte prefix is the very end of the preceding bank. The first
+        # extra reader uses an ordinary header. Later ones use Type 7.
+        page = 1 << 16
+        from native import PAGES
+        pages = [f"memory {i}" for i in range(1, PAGES)]
+        direct, *indirect = pages
+        for i, name in enumerate(pages, 1):
+            self.pos[name, 0] = self.ll + i * page - 6
+        heads[direct] = page - 14
+        native.update(pages)
+
+        # The directory stores 16-bit offsets to lookup headers. Each header
+        # has its own 16-bit reach. Pack only the headers into the first 64 KiB,
+        # then put all 32-bit extension records together, beyond the headers.
+        packets = []
+
+        def add(name, kind, targets):
+            assert kind != 7 and targets
+            packets.append((name, kind, targets))
+
+        # Native BOOT tables are also an address space read by the small VM.
+        # Preserve all addresses relative to the boot machine's own base.
+        # A fresh set of Type 7 headers points straight to the same subtables.
+        start = 2 * self.ram
+        boot = self.boot[start:]
+        for index in range(RESERVED, self.count):
+            at = 10 + self.prefix[6 + index] - start
+            kind, flags, count = unpack_from(">HHH", boot, at)
+            assert not flags
+            offsets = unpack_from(f">{count}H", boot, at + 6)
+            add(index, kind, [at + x for x in offsets])
+
+        for key, (kind, tabs) in self.ops.items():
+            if key not in heads:
+                add(key, kind, [(key, j) for j in range(len(tabs))])
+        # Short offset lists first keep long fan-outs near the end, close
+        # to the last extension record. Each header has a 16-bit reach.
+        packets.sort(key=lambda packet: len(packet[2]))
+        for key, _, targets in packets:
             heads[key] = hsize
-            hsize += 6 + 10 * len(tabs)
-        self.ram_word = (self.ll + hsize) // 2
-        self.shift = self.ram_word - self.ram
-        old = [a + 10 + hsize - 2 * self.ram for a in self.prefix[6 : 6 + self.count]]
-        for name, i in self.cpu_refs.items():
-            heads[name] = old[i]
-        assert max(old) < 65536, (max(old), hsize, n, len(self.ops))
-        head = bytearray(w(n, *old, *(heads[k] for k in self.order)))
-        head += layer
-        self.directory.populate(head)
-        body = bytearray(self.boot[2 * self.ram :])
-        for key, (kind, tabs) in self.ops.items():
-            if key in self.refs or key in new:
+            hsize += 6 + 2 * len(targets)
+        for key, index in self.cpu_refs.items():
+            heads[key] = heads[index]
+        assert hsize <= heads[direct], (hsize, n, len(self.ops))
+        body_base = 3 * page - self.cpu.bank_split
+        assert 2 * page <= body_base and body_base + len(boot) <= 4 * page - 24
+        # Place complete desktop subtables inside word-readable banks.
+        # The first four banks hold the native controller, extension
+        # records and the standalone BOOT machine. Pack largest blocks first.
+        blocks = []
+        for key, (_, tabs) in self.ops.items():
+            if key in self.refs or key in native:
                 continue
             for j, tab in enumerate(tabs):
+                assert tab and len(tab) < 65536
                 prefix, suffix = self.wrap.get((key, j), (b"", b""))
-                self.pos[key, j] = self.ll + hsize + len(body) + len(prefix)
-                body += prefix + tab + suffix
-        for key, (kind, tabs) in self.ops.items():
-            if key in new:
-                continue
+                block = prefix + tab + suffix
+                assert max(words(block)) < 65534, (key, j)
+                blocks.append((key, j, block, len(prefix)))
+        high = [0] * PAGES
+        contents = {}
+        for key, j, block, lead_in in sorted(blocks, key=lambda item:-len(item[2])):
+            for i in range(4, PAGES):
+                if high[i] + len(block) > page - 24:
+                    continue
+                at = i * page + high[i]
+                contents[at] = block
+                self.pos[key, j] = self.ll + at + lead_in
+                high[i] += len(block)
+                break
+            else:
+                raise ValueError("Increase the configured capacity for code pages.")
+        for key, ref in self.refs.items():
+            self.pos[key, 0] = self.pos[ref] - len(self.wrap[ref][0])
+
+        old = [2] * RESERVED + [heads[i] for i in range(RESERVED, self.count)]
+        head = bytearray(w(n, *old, *(heads[k] for k in self.order))) + layer
+        self.directory.populate(head)
+        ext = bytearray()
+        for key, kind, targets in packets:
             assert heads[key] == len(head)
-            start = 6 + 2 * len(tabs)
-            head += w(7, 0, len(tabs), *(start + 8 * i for i in range(len(tabs))))
-            for j, tab in enumerate(tabs):
-                if key in self.refs:
-                    ref = self.refs[key]
-                    self.pos[key, j] = self.pos[ref] - len(self.wrap[ref][0])
-                else:
-                    assert tab and len(tab) < 65536, (key, len(tab))
-                head += pack(">HHI", 1, kind, self.pos[key, j] - self.ll - len(head))
+            offsets = []
+            for item in targets:
+                pos = page + len(ext)
+                dest = body_base + item if isinstance(item, int) else self.pos[item] - self.ll
+                # A low half-word of FFFE cannot be read as a glyph.
+                if (dest - pos) % page == 65534:
+                    ext += bytes(2)
+                    pos += 2
+                offsets.append(pos - len(head))
+                ext += pack(">HHI", 1, kind, dest - pos)
+            assert offsets[-1] < 65536, (key, offsets[-1])
+            head += w(7, 0, len(offsets), *offsets)
+        self.ram_word = (self.ll + body_base) // 2
+        self.shift = self.ram_word - self.ram
         assert len(head) == hsize
-        return lead + head + body
+        assert page + len(ext) <= 2 * page - 24, len(ext)
+        image = head + bytes(page * PAGES - hsize)
+        image[script:feature] = sl
+        image[feature:feature + len(f)] = f
+        image[body_base:body_base + len(boot)] = boot
+        for at, data in contents.items():
+            image[at:at + len(data)] = data
+        image[page:page + len(ext)] = ext
+        image[page - 14:page - 6] = w(1, 0, 1, 8)
+        for i, name in enumerate(pages, 1):
+            pos = self.pos[name, 0] - self.ll
+            image[pos:pos + 6] = w(2, page - 18, page // 2)
+            cov = pos + page - 18
+            image[cov:cov + 10] = coverage(range(32766, 65534) if i == 1 else range(32768))
+        for pos in range(0, len(image), page):
+            assert max(words(image[pos:pos + page])) < 65534
+        return lead + image

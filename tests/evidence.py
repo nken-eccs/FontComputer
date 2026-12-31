@@ -8,12 +8,16 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path("tests").resolve()))
-from move import WINDOW
-from run import INNER, LEFT, calculator, screen_glyphs as glyphs
+from extend import NEW_ACTION, NEW_PC
+from move import ROOT
+from readers import ADDRESS, install
+from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
 from shaper import Layout, MIX, PLOT, sample, version, write
-from split import NEW_ACTION, NEW_PC, prepare
-from trace import experiment
+from split import prepare
+
+from arithmetic import SUM
+from interpreter import TAG
+from machine import HOST
 
 
 LINE = "BOOTPLOT SIN(X);@F:BOOT3+4="
@@ -56,16 +60,17 @@ def check_screens(font):
     return ids
 
 
-def check_addition(font):
+def check_addition(font, program):
     """Edit a single entry in the digit addition table, keeping operand order."""
     table = Layout(font)
-    sums, = table.subtables(608, 1)
+    # Each row has ten sums followed by ten differences.
+    (sums,) = table.subtables(program.first["zip/program predicate"], 1)
     assert table.word(sums) == 2 and table.word(sums + 4) == 434
     forward = sums + 6 + 2 * (20 * 3 + 4)
     reverse = sums + 6 + 2 * (20 * 4 + 3)
-    assert table.word(forward) == table.word(reverse) == 9777
+    assert table.word(forward) == table.word(reverse) == SUM + 7
     edited = bytearray(font)
-    write(edited, forward, 9778)
+    write(edited, forward, SUM + 8)
     for data, digit in ((font, 7), (edited, 8)):
         for pair, value in (("3+4", digit), ("4+3", 7)):
             expr = f"({pair})*2="
@@ -78,54 +83,59 @@ def check_addition(font):
     print("Both windows still return 14 for (4+3)*2=.")
 
 
-def read_commands(font, offset, expected):
-    """Observe address glyphs and decoded commands without modifying shaping."""
-    directory = []
-    packets = []
+def check_reader(font, program, baseline):
+    """Make the inner computer use a reader to read its own Coverage."""
+    trial = prepare(font, program)
+    address, pointer = install(trial)
+    reader = program.first["memory 127"]
+    write(trial, pointer, reader)
+
+    # Locate the same range in the regular font and in the experimental
+    # copy. The six-byte header precedes the array of replacements.
+    table = Layout(trial)
+    (body,) = table.subtables(reader, 1)
+    assert (body,) == tuple(Layout(font).subtables(reader, 1))
+    array = body + 6
+    coverage = body + table.word(body + 2)
+    assert reader == 1442 and array == table.list + 127 * 65536
+    assert font[body : coverage + 10] == trial[body : coverage + 10]
+    assert table.word(coverage) == 2 and table.word(coverage + 2) == 1
+    first = table.word(coverage + 4)
+    key = first + (coverage - array) // 2
+    assert (first, key) == (0, 32756)
+    print(f"Lookup {reader}. The array starts at LookupList + {array - table.list}.")
+    print(f"Coverage begins at LookupList + {coverage - table.list}.")
+
+    # At each interpreter tick the frame holds the lookup number and
+    # the input glyph. The next call's input is the reader's output.
+    calls = []
+    tag = TAG + NEW_PC
 
     def observe(message, ids):
-        if not message.startswith(b"end lookup "):
-            return
-        if 44000 + NEW_PC in ids:
-            directory.append(ids[ids.index(44000 + NEW_PC) + 1])
-        if 8652 in ids:
-            i = ids.index(8652) + 1
-            packets.append(ids[i:i+3])
+        if tag in ids:
+            i = ids.index(tag)
+            if ids[i + 1] == 1:
+                calls.append((ids[i + 4], ids[i + 2]))
 
-    assert shape(font, LINE, observe) == shape(font, LINE) == expected
-    assert directory == [43028, WINDOW, NEW_ACTION, 43039, offset]
-    address = 38000 + (offset - WINDOW + 8 + 8) // 2
-    assert packets[0] == (address, address + 1, address + 2)
-    assert len(packets) % 2 == 0 and all(packet[0] == 2 for packet in packets[1::2])
-    commands = [packet[1:] for packet in packets[1::2]]
-    print(f"Offset {offset} gives address {address}, first command {commands[0]}, "
-          f"and {len(commands)} reads of {len(set(commands))} distinct commands.")
-    return commands
-
-
-def check_inner_boot(font, baseline):
-    """Switch one real LookupList offset after preparing a separate inner entry."""
-    a, alternate = prepare(font)
-    table = Layout(a)
-    entry = table.entry(NEW_ACTION)
-    original = table.word(entry)
-    assert (original, alternate) == (17440, 17380)
-    b = a.copy()
-    write(b, entry, alternate)
-    assert a[:entry] == b[:entry] and a[entry + 2:] == b[entry + 2:]
-    print(f"Figure 5. Both copies enter at inner PC {NEW_PC}. "
-          f"Only LookupList[{NEW_ACTION}] at {entry:#x} differs.")
-
+    tick = program.first["vm tick"]
+    observe.events = (f"recursing to lookup {tick} ".encode(),)
     letters = tuple(glyphs.edit(2, ch) for ch in "BOOT3+4=")
     literal = (*baseline[:138], glyphs.EDITOR + 5, *letters, glyphs.E_CARET + 8)
-    before = read_commands(a, original, baseline)
-    after = read_commands(b, alternate, literal)
-    assert (len(before), len(set(before))) == (80, 28)
-    assert before[:2] == [(5600, 5501), (5601, 5502)]
-    assert after == before[1:]
-    write(b, entry, original)
-    assert a == b and shape(b, LINE) == baseline
-    print("The outer 138 IDs match. Restoring the offset restores all 146 IDs.")
+    for offset, expected in enumerate((literal, baseline)):
+        calls.clear()
+        write(trial, address, key + offset)
+        result = shape(trial, LINE, observe)
+        assert result == shape(trial, LINE) == expected
+        value = table.word(coverage + 2 * offset)
+        assert calls == [
+            (ROOT, HOST + NEW_PC),
+            (ADDRESS, HOST + NEW_PC),
+            (reader, key + offset),
+            (NEW_ACTION, value),
+        ], calls
+        print(f"Address {key + offset} returned {value}. Output has {len(result)} glyphs.")
+        print("Observed calls as (lookup, input)", calls)
+    print("All 138 outer glyph IDs match. The inner window shows BOOT3+4= or 7.")
 
 
 if __name__ == "__main__":
@@ -133,8 +143,10 @@ if __name__ == "__main__":
         sys.exit("Enable assertions by running Python without -O.")
     data = Path("FontComputer.ttf").read_bytes()
     print("HarfBuzz", version().decode(), "with FontComputer.ttf", sha256(data).hexdigest())
+    program = assemble()
+    start = Layout(data).list - 10
+    image = program.image()
+    assert data[start : start + len(image)] == image
     original = check_screens(data)
-    check_addition(data)
-    print("Figures 3 and 4. Observe the shared instruction and its relocation.")
-    experiment(data)
-    check_inner_boot(data, original)
+    check_addition(data, program)
+    check_reader(data, program, original)

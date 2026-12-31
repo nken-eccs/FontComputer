@@ -349,7 +349,7 @@ class CPU(Assembler):
         one("Fold", 127)
         for i in range(1, 128):
             d = data("Fold", i - 1)
-            buffer.put(1, guard(d, (512 * i, 512 * i + 511)), 65536 - 512 * i)
+            buffer.put(1, guard(d, (512 * i, min(65533, 512 * i + 511))), 65536 - 512 * i)
         for key, n in [("Insert", 2), ("Erase", 0)]:
             multi(key, 0, "zeros" + str(n))
             buffer.label("zeros" + str(n))
@@ -377,9 +377,14 @@ class CPU(Assembler):
                     head(k)
             if not tail:
                 head(key)
+            # The two page readers share this gap. Resolve the boot
+            # machine's own offsets after reserving their bytes.
+            if len(buffer.mem) - q > 9750 and not hasattr(self, "bank_split"):
+                self.bank_split = 2 * (len(buffer.mem) - q) + 24
+                buffer.put(*([0] * 12))
             for j, (tests, ops) in enumerate(items):
                 ctx(("unit", key, j), tests, ops)
-            if len(buffer.mem) - pools[-1] > 18000:
+            if len(buffer.mem) - pools[-1] > 15000:
                 pool()
         pool()
         buffer.label("limit")

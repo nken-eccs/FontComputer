@@ -10,11 +10,11 @@
       content="Type BOOT in a text editor to start a computer inside a font. The font reads its own instructions to start a second computer inside the first."
     />
     <link rel="icon" href="web/mark.svg" />
-    <link rel="preload" as="font" href="FontComputer.ttf?f5599ee2" type="font/ttf" crossorigin />
-    <link rel="stylesheet" href="web/style.css?f5599ee2" />
-    <script src="web/font-line.js" defer></script>
-    <script src="web/lookup.js?f5599ee2" defer></script>
-    <script src="web/desk.js?f5599ee2" defer></script>
+    <link rel="preload" as="font" href="FontComputer.ttf?56ef30ce" type="font/ttf" crossorigin />
+    <link rel="stylesheet" href="web/style.css?56ef30ce" />
+    <script src="web/font-line.js?56ef30ce" defer></script>
+    <script src="web/lookup.js?56ef30ce" defer></script>
+    <script src="web/desk.js?56ef30ce" defer></script>
   </head>
   <body>
     <svg hidden aria-hidden="true" style="display: none" xmlns="http://www.w3.org/2000/svg">
@@ -86,10 +86,10 @@
             <button data-act="save">Save Text</button>
             <hr />
             <button data-act="font">Add a Font…</button>
-            <a href="FontComputer.ttf?f5599ee2" download>Download FontComputer.ttf</a>
+            <a href="FontComputer.ttf?56ef30ce" download>Download FontComputer.ttf</a>
             <hr />
             <button data-act="defaults">Reset Example</button>
-            <button data-act="lookup">Change Two Bytes…</button>
+            <button data-act="lookup">Change One Word…</button>
             <button data-act="help">Help</button>
             <a href="https://github.com/nken-eccs/FontComputer" target="_blank" rel="noopener">
               View on GitHub ↗
@@ -109,14 +109,14 @@
           </div>
         </details>
         <button class="wide" data-act="help">Help</button>
-        <button class="wide experiment" data-act="lookup">Change Two Bytes</button>
+        <button class="wide experiment" data-act="lookup">Change One Word</button>
       </nav>
       <div class="right">
         <button data-act="movie" class="play">
           <svg><use href="#play" /></svg>
           Watch Demo
         </button>
-        <a class="download" href="FontComputer.ttf?f5599ee2" download aria-label="Download Font">
+        <a class="download" href="FontComputer.ttf?56ef30ce" download aria-label="Download Font">
           <svg><use href="#save" /></svg>
           <span>Download Font</span>
         </a>
@@ -258,19 +258,24 @@
       <div class="titlebar">
         <button class="box close" data-act="dismiss" aria-label="Close experiment"></button>
         <div class="stripes"></div>
-        <h2 id="lookup-title">Change Two Bytes</h2>
+        <h2 id="lookup-title">Change One Word</h2>
         <div class="stripes"></div>
       </div>
       <section class="proof">
+        <div class="experiments" role="group" aria-label="Experiment">
+          <button data-experiment="lookup">Follow an offset</button>
+          <button data-experiment="reader">Read the reader</button>
+        </div>
         <code id="lookup-text">BOOTPLOT SIN(X);@F:BOOT3+4=</code>
         <canvas id="lookup-preview" role="img" aria-label="One line set in the selected copy of FontComputer" hidden></canvas>
         <div class="switch">
-          <span>LookupList[1315]</span>
+          <span id="lookup-label"></span>
           <div id="lookup-options" role="group" aria-label="Byte offset"></div>
         </div>
         <p id="lookup-status" role="status"></p>
-        <p>These two copies of FontComputer differ in one offset. It tells the inner computer
-          where to find its first instruction. <a href="https://github.com/nken-eccs/FontComputer#how-it-works" target="_blank" rel="noopener">How it works ↗</a></p>
+        <p id="lookup-description"></p>
+        <p class="proof-note">Each pair of temporary fonts differs by one 16-bit word.
+          <a href="https://github.com/nken-eccs/FontComputer#how-it-works" target="_blank" rel="noopener">How it works ↗</a></p>
       </section>
     </dialog>
     <dialog id="help" aria-labelledby="help-title">
@@ -301,9 +306,14 @@
         </ul>
         <h3>Let the font read itself</h3>
         <p>
-          Both computers share a control program. The inner one reads the font’s own lookup
-          list to find its instructions. <button class="inline" data-act="lookup">Change two bytes</button>
-          to send it to a different starting point.
+          Both computers share a control program. During startup the inner computer calls
+          the same rule again, remembers where it left off, and returns to finish the job.
+        </p>
+        <p>
+          Try the two experiments. <button class="inline" data-act="lookup">Follow an offset</button>
+          to a different rule, or <button class="inline" data-act="reader">read the reader</button>
+          to see the font look up its own instructions. Both experiments use temporary copies
+          of the font and leave your document untouched.
         </p>
         <h3>Start from scratch</h3>
         <p>

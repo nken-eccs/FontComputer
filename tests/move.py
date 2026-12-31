@@ -7,7 +7,7 @@ from shaper import Layout, write
 ROOT = 1304
 BASE = 1276
 WINDOW = 15680
-SIZE = 1824
+SIZE = 6000  # Space for the random fixture, inside page zero.
 COUNT = 28
 
 
@@ -40,7 +40,7 @@ def repack(data, seed):
     # Spare LookupList rows outside the original range get used by this
     # image. Redirect the unselected rows to a header that is still live.
     for i in set(range(BASE, BASE + COUNT)) - set(rule_ids):
-        write(out, t.entry(i), 15104)
+        write(out, t.entry(i), 32716)
     header = append(w(5, 0, 1, 0), 10)
     write(out, t.entry(ROOT), header - t.list)
     body = append(w(1, 0, COUNT + extra) + bytes(2 * (COUNT + extra)))

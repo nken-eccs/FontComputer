@@ -13,6 +13,34 @@ from display import add_cursor_positioning, draw_glyphs
 from glyphs import letter
 
 
+def share_outlines(font):
+    """Store translated copies of a contour set as TrueType components.
+
+    For example, the same digit appears in many columns of the display.
+    Compare final integer coordinates so even a one-unit rounding difference
+    keeps a separate outline. The glyph IDs and screen positions stay fixed.
+    """
+    glyf = font["glyf"].glyphs
+    shapes = {}
+    for name in font.getGlyphOrder():
+        glyph = glyf[name]
+        if glyph.numberOfContours <= 0 or glyph.program.getBytecode():
+            continue
+        x, y = glyph.coordinates[0]
+        shape = (
+            tuple(glyph.endPtsOfContours),
+            bytes(glyph.flags),
+            tuple((u - x, v - y) for u, v in glyph.coordinates),
+        )
+        if shape not in shapes:
+            shapes[shape] = (name, x, y)
+            continue
+        base, left, bottom = shapes[shape]
+        pen = TTGlyphPen(glyf)
+        pen.addComponent(base, (1, 0, 0, 1, x - left, y - bottom))
+        glyf[name] = pen.glyph()
+
+
 def write_font(path: Path, raw: bytes) -> None:
     """Build a TrueType file from the compiled GSUB and the desktop outlines."""
     title = "FontComputer"
@@ -53,6 +81,7 @@ def write_font(path: Path, raw: bytes) -> None:
     add_cursor_positioning(builder)
 
     scale_upem(builder.font, 512)
+    share_outlines(builder.font)
     gsub = DefaultTable("GSUB")
     gsub.data = raw
     builder.font["GSUB"] = gsub
@@ -71,7 +100,16 @@ def main() -> None:
         default=Path(__file__).resolve().parents[1] / "FontComputer.ttf",
         help="Output path (defaults to FontComputer.ttf in the repository root)",
     )
-    output = parser.parse_args().output
+    import native
+    parser.add_argument(
+        "--pages", default=native.PAGES, type=int,
+        help="Number of 64 KiB pages. The compiler checks if the image fits.",
+    )
+    args = parser.parse_args()
+    if not 4 <= args.pages <= 256:
+        parser.error("The page register has eight bits. Four pages are reserved.")
+    native.PAGES = args.pages
+    output = args.output
     program = assemble()
     gsub = program.image()
     write_font(output, gsub)

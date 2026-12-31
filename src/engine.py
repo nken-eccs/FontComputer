@@ -4,7 +4,7 @@ The ordinary desktop uses the controller in machine.py. This smaller machine
 interprets a bounded sequence of actual boot lookups. Pointers count 16-bit words.
 """
 
-ALL = (0, 65535)
+ALL = (0, 65533)
 # Active call and its suspended callers. The top of a continuation is the
 # NEXT record, never the address of the child that has just been entered.
 MODE, LENGTH, DEPTH = 0, 1, 2
@@ -67,6 +67,8 @@ class Machine:
 
     def add(self, j, v):
         v %= 65536
+        if v > 65533:
+            return self.add(j, v - 65533) + self.add(j, -3)
         if not v:
             return []
         if v not in self.deltas:
@@ -101,7 +103,7 @@ class Machine:
                 ops += self.add(x, -v)
                 for y in ends:
                     ops += self.add(y, sign * (v // 2 if half else v))
-                self.case(name, {x: (v, 65535)}, ops + [(0, name)])
+                self.case(name, {x: (v, 65533)}, ops + [(0, name)])
         return [(base, name)]
 
     def clear(self, *cells):
@@ -159,7 +161,7 @@ class Machine:
             + call("CheckWidth")
             + clear(TEMP),
         )
-        case("CheckWidth", {FLAG: (1, 65535)}, call("Reject"))
+        case("CheckWidth", {FLAG: (1, 65533)}, call("Reject"))
         case("CheckWidth", {}, short(TEMP, TAIL))
         case("Sub", {LEFT: 0}, state(SUB, POP))
         inspect_subtable = clear(
@@ -201,15 +203,15 @@ class Machine:
         case("Test", {}, check_coverage + call("Compare", "Commit"))
         # A full-range predicate cannot reject a 16-bit word. Other
         # predicates compare the virtual input, keeping a copy for Put.
-        case("Compare", {KIND: 5, COVERAGE_FORMAT: 2, LO: 0, HI: 65535}, [])
+        case("Compare", {KIND: 5, COVERAGE_FORMAT: 2, LO: 0, HI: 65533}, [])
         compare = copy(VALUE, TEMP) + move(LO, TEMP, sign=-1) + call("Equal") + clear(TEMP)
-        case("Equal", {TEMP: (1, 65535)}, add(FLAG, 1))
+        case("Equal", {TEMP: (1, 65533)}, add(FLAG, 1))
         case("Vector", {HI: 1}, compare)
         case("Find", {TEMP: 0}, add(FLAG, -1))
         case("NextMember", {FLAG: 1}, add(COVERAGE, 1) + add(HI, -1) + add(INDEX, 1))
         case(
             "Member",
-            {FLAG: 1, HI: (1, 65535)},
+            {FLAG: 1, HI: (1, 65533)},
             copy(COVERAGE, TEMP)
             + read(TEMP)
             + copy(VALUE, LO)
@@ -227,9 +229,9 @@ class Machine:
             + move(TEMP, HI, sign=-1, borrow=True),
         )
         case("Compare", {}, call("Get", "Predicate"))
-        case("Restore", {KIND: 5, COVERAGE_FORMAT: 2, LO: 0, HI: 65535}, [])
+        case("Restore", {KIND: 5, COVERAGE_FORMAT: 2, LO: 0, HI: 65533}, [])
         case("Restore", {}, call("Put"))
-        case("Commit", {FLAG: (1, 65535)}, call("Put", "Reject"))
+        case("Commit", {FLAG: (1, 65533)}, call("Put", "Reject"))
         # Save the number of untouched glyphs only for the first
         # matched context of a top-level invocation, before any child.
         case(
@@ -279,8 +281,8 @@ class Machine:
             + call("Limit")
             + clear(TEMP),
         )
-        case("Limit", {TEMP: (SIZE + 2, 65535)}, state(WRITE, 90))
-        case("Space", {REMAINING: (2, 65535)}, call("Grow"))
+        case("Limit", {TEMP: (SIZE + 2, 65533)}, state(WRITE, 90))
+        case("Space", {REMAINING: (2, 65533)}, call("Grow"))
         case(
             "Write",
             {},

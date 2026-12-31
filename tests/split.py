@@ -1,72 +1,84 @@
-"""Point only the inner document at an extra instruction, then reroute it."""
+"""Reroute one Offset16 in the guest only. Compare every output glyph."""
 from pathlib import Path
 
 from extend import NEW_ACTION, NEW_PC, insert
-from move import BASE, WINDOW, w
-from run import INNER, LEFT, calculator, screen_glyphs as glyphs
+from move import BASE, ROOT, w
+from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
 from shaper import Layout, SUM, sample, write
 
+POINTER = 56
 
-def prepare(data):
+
+def prepare(data, program):
     out, _ = insert(data)
     t = Layout(out)
-    # The host still enters the original PC 0, which goes to the original PC 1.
+    # Restore the original entry point for the outer computer.
     sub, = t.subtables(BASE, 2)
     write(out, sub + t.word(sub + 6) + 4, 5501)
-    # Only the inner document with a final '=' starts at PC 35.
-    trailer, = t.subtables(366, 2)
+    trailer, = t.subtables(program.first["trailer"], 2)
     row = ord("=") - 32 + 3
     pos = trailer + t.word(trailer + 6 + 2 * row) + 6
     assert t.word(pos) == 5350
     write(out, pos, 5350 + NEW_PC)
-    # Place two valid instructions for the same input in distinct locations.
-    literal = t.header(NEW_ACTION)
-    normal = t.list + WINDOW + 1760
-    assert not any(out[normal:normal + 28])
-    out[normal:normal + 28] = out[literal:literal + 28]
-    out[normal+18:normal+22] = w(5600, 5501)
-    write(out, t.entry(NEW_ACTION), normal - t.list)
-    return out, literal - t.list
 
-
-def observe(raw, value, instruction, result):
-    t = Layout(raw)
-    offset = t.word(t.entry(NEW_ACTION))
-    observed = []
-
-    def record(message, ids):
-        if message.startswith(b"end lookup "):
-            if 44000 + NEW_PC in ids:
-                observed.append(ids[ids.index(44000 + NEW_PC) + 1])
-            elif 8652 in ids:
-                k = ids.index(8652)
-                if len(observed) in (5, 6):
-                    observed.append(ids[k+1:k+4])
-
-    output = sample(raw, [SUM], observer=record)[0][SUM]
-    assert sample(raw, [SUM])[0][SUM] == output == result, output
-    base = 38000 + (offset - WINDOW) // 2 + 8
-    assert observed == [43028, WINDOW, NEW_ACTION, 43039, offset,
-                        (base, base + 1, base + 2), instruction], observed
-    print(f"LookupList[{NEW_ACTION}] = {offset}. Outer 7. Inner {value}.")
-    print("PC 35 trace through the instruction", observed)
+    # PC 35 runs the same two records as PC 0, but only on the guest.
+    root, = t.subtables(ROOT, 5)
+    rule_set = root + t.word(root + 6 + 2 * NEW_PC)
+    cov = root + t.word(root + 2)
+    assert cov == rule_set + 12
+    out[cov+4:cov+14] = out[cov:cov+10]
+    write(out, root + 2, cov + 4 - root)
+    out[rule_set:rule_set+16] = w(1, 4, 1, 2, 0, POINTER, 0, NEW_ACTION)
+    action = t.header(NEW_ACTION) + 8
+    # Use the two PC 0 outputs but match the incremented PC 35 keys.
+    out[action:action+30] = w(1, 22, 2, 10, 16, 2, 5600, 5501,
+                             2, 5601, 5502, 1, 2, 5296, 5297)
+    return out
 
 
 def main():
     data = Path("FontComputer.ttf").read_bytes()
-    a, alternate = prepare(data)
+    t = Layout(data)
+    program = assemble()
+    assert program.image() == data[t.list-10:t.list-10+10+128*65536]
+    base = prepare(data, program)
     expr = "3+4="
     left = calculator(LEFT, expr, "7")
-    observe(a, "7", (2, 5600, 5501), tuple(left + calculator(INNER, expr, "7")))
-    b = a.copy()
-    pos = Layout(b).entry(NEW_ACTION)
-    write(b, pos, alternate)
-    assert a[:pos] == b[:pos] and a[pos+2:] == b[pos+2:] and a != b
     text = [glyphs.edit(2, c) for c in "BOOT" + expr]
-    observe(b, "literal BOOT3+4=", (2, 5601, 5502),
-            (*left, glyphs.EDITOR + 5, *text, glyphs.E_CARET + len(text)))
-    print(f"The two images differ only in the Offset16 at file offset {pos:#x}.")
+    literal = [glyphs.EDITOR + 5, *text, glyphs.E_CARET + len(text)]
+    entry = t.entry(POINTER)
+    images = []
+    for delta, expected in [(1, calculator(INNER, expr, "7")), (2, literal)]:
+        source = program.first[f"vm plus {delta}"]
+        target, = t.subtables(source, 1)
+        assert t.word(target + 4) == delta
+        if delta == 1:
+            # The address arithmetic for the subtable cursor really calls it.
+            table = next(t.subtables(program.first["vm subtable"], 5))
+            n, k = t.word(table + 2), t.word(table + 4)
+            start = table + 6 + 2 * n
+            assert w(7, source) in [data[p:p+4] for p in range(start, start + 4*k, 4)]
+        trial = bytearray(base)
+        write(trial, entry, t.word(t.entry(source)))
+        images.append(trial)
+        frames = []
+
+        def observe(message, ids):
+            if message.startswith(b"end lookup ") and 44035 in ids:
+                i = ids.index(44035)
+                if ids[i+1] == 12:
+                    frames.append(ids[i:i+6])
+
+        result = sample(trial, [SUM], observer=observe)[0][SUM]
+        assert result == sample(trial, [SUM])[0][SUM] == tuple(left + expected)
+        assert frames == [(44035, 12, 5295 + delta, 0, 5599 + delta, 5500 + delta)]
+        print(f"Entry {POINTER} shares lookup {source} at +{target - t.list}.",
+              frames, "Outer 7. Inner", "7." if delta == 1 else "literal BOOT3+4=.")
+    a, b = images
+    assert a != b and a[:entry] == b[:entry] and a[entry+2:] == b[entry+2:]
+    print(f"Exactly one Offset16 changed, at file offset {entry:#x}.")
 
 
 if __name__ == "__main__":
     main()
+

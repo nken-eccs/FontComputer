@@ -6,7 +6,6 @@ import struct
 
 from move import BASE, COUNT, ROOT, repack
 from shaper import CASES, SUM, Layout, sample, version
-from trace import prove
 
 
 # Recorded with HarfBuzz 10.2.0 on the earlier FontComputer.ttf
@@ -50,8 +49,6 @@ def main():
         assert not failed, (seed, failed)
         print(f"Seed {seed:2d}, {rows} offsets, last active row {rows-1}, "
               f"lookup {keys[9]} for PC 9. All {len(CASES)} outputs matched.")
-        if seed == 8:
-            prove(variant, "Repacked control block", original[SUM])
     assert len(counts) == 9 and len(reached) == 36
     print(f"{len(reached)} distinct child IDs selected across the 20 layouts.")
 

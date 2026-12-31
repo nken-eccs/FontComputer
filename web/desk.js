@@ -236,6 +236,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
 
 const actions = {
   lookup: showLookup,
+  reader: () => showLookup('reader'),
   new() {
     if ($('help').open) $('help').close();
     serial++;
@@ -478,6 +479,6 @@ async function start() {
   }
   editor.classList.add('ready');
   $('loading').hidden = true;
-  if (requested === 'lookup') showLookup();
+  if (requested === 'lookup' || requested === 'reader') showLookup(requested);
 }
 start();

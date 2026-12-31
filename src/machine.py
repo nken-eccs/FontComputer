@@ -14,6 +14,7 @@ TAG = 22740
 HOST = 5260
 PC = 5350
 PC_CAPACITY = 40  # The next bank starts at HOST + 40.
+REPEAT = 8460
 VP = 8540
 PCMARK = 8650
 PCPAGE = 8652
@@ -337,8 +338,8 @@ def run(linker, name, code, limit=1):
 def clock(linker, registers):
     """Thread the instruction store. PC selects a real ContextSubst.
     The next two payload words are the issue port and its continuation.
-    A mismatched port stays pending. Even identical arithmetic passes
-    require a fresh fetch. There are no application-specific host calls.
+    A mismatched port stays pending. A loop can reuse its decoded
+    action if the match is independent of its counter.
     """
     registers = sorted(set(registers))
     assert PARK + len(registers) < BUS, len(registers)
@@ -356,8 +357,8 @@ def clock(linker, registers):
     linker.program_order = order
     linker.instructions = program
     # Native controller and interpreted controller share a single backing
-    # store. A rule pc -> (0,child) calls a MultipleSubst with a two-word
-    # result. Fetch and decode the actual Context and Multiple on the guest.
+    # store. PC 0 first calls the interpreter's increment lookup, then
+    # chooses the issue port and continuation from the new glyph ID.
     fetch = controller(linker, program, order)
     linker.op("stall", 1, single(park), False)
     linker.op("restore", 1, single(active), False)
@@ -380,7 +381,7 @@ def clock(linker, registers):
                 if len(result) == 1:
                     m[pattern] = result[0]
                 else:
-                    m[pattern] = stamp = 2450 + len(tails)
+                    m[pattern] = stamp = 2400 + len(tails)
                     tails[stamp] = result
 
             for i in range(PC_CAPACITY):
@@ -392,6 +393,15 @@ def clock(linker, registers):
                 else:
                     size = linker.regions[order[i]][-1] if i < pc else 1
                     ret(pat, [bank + i] + ([8610 + size] if size > 1 else []))
+        if n > 1:
+            # A memoized instruction is valid while count > stop.
+            # When count reaches stop the guest re-reads the program.
+            for stop in range(n):
+                pat = (op, REPEAT + stop)
+                next_pc = [PC + j, 8610 + stop] if stop else [PC + j + 1]
+                ret(pat + (8611 + stop,), next_pc)
+                for count in range(stop + 2, n + 1):
+                    ret(pat + (8610 + count,), [*pat, 8609 + count])
         linker.op(done, 4, ligatures(m.items()), False)
         finish = [done]
         if tails:
@@ -409,12 +419,13 @@ def clock(linker, registers):
                 linker.repeat("restore")
             linker.repeat(*finish)
         linker.program_phases[name] = (start, len(linker.roots))
+    link_controller(linker, order)
     linker.op("halt", 2, multiple({PC + pc: [], HOST + pc: []}))
 
 
 def controller(linker, program, order):
     """Follow the native directory and relative offsets during shaping."""
-    from native import ARENA, INDEX, RAM_BASE, SIZE, Directory
+    from native import RAM_BASE, Directory
 
     d = Directory(linker)
     n = len(order)
@@ -427,114 +438,51 @@ def controller(linker, program, order):
         return put(name, 5, ctx(tests, actions))
 
     actions = ["action " + name for name in order]
-    ids = [put(name, 2, multiple({HOST + i: program[PC + i]}))
-           for i, name in enumerate(actions)]
-    # SequenceContext Format 1 indexes rule sets through the coverage index.
-    # One matching rule for a single PC per set, with an arbitrary placement.
-    from tables import storage
-    sets = [w(1, 4, 1, 1, 0, ident) for ident in ids]
-    cov = coverage(range(HOST, HOST + n))
-    body = storage(w(1, 6 + 2 * n + sum(map(len, sets)), n), sets) + cov
-    root = put("controller", 5, body)
+    # Boot first uses the very same increment lookup as the interpreter.
+    # Its result is the key that distinguishes recognition from plain text.
+    for i, name in enumerate(actions):
+        rows = {HOST + i: program[PC + i]}
+        if i == 0:
+            rows = {HOST + 1: program[PC], HOST + 2: program[PC + 1]}
+        put(name, 2, multiple(rows))
+    root = put("controller", 5, b"")
     group("enter controller", [range(HOST, HOST + PC_CAPACITY)], [(0, root)])
     linker.control = (actions, "controller", RAM_BASE)
     mem = put("memory", 1, b"")
     put("directory", 1, b"")
     linker.order.extend(["directory alias"] * 8)
-    anywhere = range(65534)
-    pointers = range(RAM_BASE, RAM_BASE + SIZE // 2)
-    delta_ids = {}
+    from native import PAGES
+    for page in range(1, PAGES):
+        put("memory " + str(page), 1, b"")
+    from interpreter import compile_reader
+    fetch = compile_reader(linker, mem, root)
+    targets = [*range(HOST, HOST + PC_CAPACITY), *range(PC, PC + PC_CAPACITY)]
+    entry = ctx([targets], [(0, root), (0, linker.first["vm start"])])
+    linker.ops["enter controller"] = (5, [entry])
+    return ["enter controller", *fetch]
 
-    def delta(value):
-        if value not in delta_ids:
-            table = w(1, 6, value % 65536) + coverage(anywhere)
-            delta_ids[value] = put(f"plus {value}", 1, table)
-        return delta_ids[value]
 
-    transfers = {}
+def link_controller(linker, order):
+    """Resolve the controller's self-references once its clock is linked."""
+    from tables import storage
 
-    def transfer(name, src, dest, bits, half=True, sign=1):
-        """Transfer a register into others one hexadecimal digit at a time.
-
-        Each match removes the most significant remaining digit. For a
-        byte offset, bit zero remains as a check on word alignment.
-        The same arithmetic serves every supported address.
-        """
-        positions = [j - src for j in dest]
-        rows = []
-        radix_bits = 4
-        key = (tuple(positions), half, sign, bits)
-        calls = (bits - int(half) + radix_bits - 1) // radix_bits
-        if key in transfers:
-            return [(src, transfers[key])] * calls
-        for b in reversed(range(int(half), bits, radix_bits)):
-            digit = min(radix_bits, bits - b)
-            for digit_value in reversed(range(1, 1 << digit)):
-                v = digit_value << b
-                ops = [(0, delta(-v))]
-                ops.extend((j, delta(sign * (v >> int(half)))) for j in positions)
-                tests = [range(v, v + (1 << b))] + [anywhere] * max(positions)
-                rows.append(ctx(tests, ops))
-        ident = put(name, 5, rows)
-        transfers[key] = ident
-        return [(src, ident)] * calls
-
-    tag = 44000
-    current = range(tag, tag + PC_CAPACITY)
-    index = INDEX + root - d.first
-    base = RAM_BASE
-    # Format 1 uses the coverage index to locate a SequenceRuleSet.
-    # All supported first glyphs belong to a single contiguous range.
-    # Offset of pointer = 3 + (HOST + i) - rangeStart, in 16-bit words.
-    bias = 32
-    frames = {}
-    for i in range(PC_CAPACITY):
-        seed = [base + j for j in (3, 1, 2, 3 + i + bias, 0, 1, 0, 1, 2, 3)]
-        frames[PC + i] = [tag + i, index, *seed, PCMARK]
-    put("begin read", 2, multiple(frames))
-    # Registers 1..11: header, table, coverage, range start, RuleSet,
-    # rule count, rule offset, input count, action count, sequence, child.
-    # Decode header and table from their respective bases. Each loaded
-    # offset then advances only the pointers relative to that structure.
-    scan = [(1, delta(-ARENA))]
-    scan += transfer("root header", 1, range(2, 12), 11)
-    scan += [(2, mem)] + transfer("root body", 2, range(3, 12), 11)
-    scan += [(3, mem)] + transfer("root coverage", 3, [4], 11)
-    scan += [(4, mem), (4, delta(bias - HOST))]
-    scan += transfer("range start", 4, [5], 6, half=False, sign=-1)
-    scan += [(5, mem)] + transfer("set offset", 5, range(6, 12), 11)
-    scan += [(6, mem), (7, mem)] + transfer("rule offset", 7, range(8, 12), 11)
-    scan += [(j, mem) for j in range(8, 12)]
-    good = put("check rule", 4, ligatures([
-        ((tag + i, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0), tag + i) for i in range(PC_CAPACITY)]))
-    scan += [(0, good)]
-    header_range = range(ARENA, ARENA + SIZE)
-    group("find child", [current, header_range] + [pointers] * 10, scan)
-    # [tag, offset, ptr to table, ptr to sequence, ptr to Coverage, count,
-    #  three Coverage words, three output words]
-    seeds = [base + j for j in (3, 3, 1, 2, 0, 1, 2, 0, 1, 2)]
-    setup = put("add registers", 2, multiple({PCMARK: seeds}))
-    # The input glyph for lookup i is INDEX + (i - directory.first).
-    # The following directory pass replaces it with the actual Offset16.
-    group("convert ID", [current, range(d.first, d.first + d.count), PCMARK],
-          [(1, delta(INDEX - d.first)), (2, setup)])
-
-    child = [(1, delta(-ARENA))]
-    child += transfer("child header", 1, range(2, 12), 11)
-    child += [(2, mem)] + transfer("child table", 2, range(3, 12), 11)
-    child += [(3, mem), (4, mem), (5, mem)]
-    child += transfer("coverage offset", 4, range(6, 9), 11)
-    child += transfer("sequence offset", 3, range(9, 12), 11)
-    child += [(j, mem) for j in range(6, 9)]
-    accept = put("accept", 4, ligatures([
-        ((tag + i, 0, 0, 0, 0, 1, 1, 1, HOST + i), PCPAGE) for i in range(PC_CAPACITY)]))
-    child += [(0, accept)]
-    group("read action", [current, header_range] + [pointers] * 10, child)
-    end = put("retire", 2, multiple({PCPAGE: [], 2: []}))
-    group("return", [PCPAGE, 2, range(SELECT, SELECT + n), range(PENDING, PENDING + PC_CAPACITY)],
-          [(3, delta(VP - PENDING)), (1, end), (0, end)])
-    return ["enter controller", "begin read", "directory", "find child",
-            "convert ID", "directory", "read action", "memory", "return"]
+    n = len(order)
+    ids = [linker.first["action " + name] for name in order]
+    sets = [w(1, 4, 1, 1, 0, ident) for ident in ids]
+    sets[0] = w(1, 4, 1, 2, 0, linker.first["vm plus 1"], 0, ids[0])
+    # To find the key for the next boot stage, call this same controller
+    # with the preceding PC and feed the returned pair to the actual
+    # ligature that advances that stage. The two calls have different
+    # pending records. Preserve both cursors until their children return.
+    for pc in range(1, 3):
+        name = "commit " + order[pc - 1]
+        commit = next(i for i in linker.roots if linker.order[i - linker.count] == name)
+        records = [linker.first["vm decrement 1"], linker.first["controller"],
+                   commit, ids[pc]]
+        sets[pc] = w(1, 4, 1, len(records), *(v for k in records for v in (0, k)))
+    cov = coverage(range(HOST, HOST + n))
+    body = storage(w(1, 6 + 2 * n + sum(map(len, sets)), n), sets) + cov
+    linker.ops["controller"] = (5, [body])
 
 
 def bundle(linker, name, pipeline, repeat=1):

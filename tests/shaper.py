@@ -39,7 +39,7 @@ def enable_trace(buf, observer):
 
     @callback
     def visit(buf, _font, message, _data):
-        if message.startswith((b"start lookup ", b"end lookup ")):
+        if message.startswith(getattr(observer, "events", (b"start lookup ", b"end lookup "))):
             n = U()
             info = infos(buf, c.byref(n))
             observer(message, tuple(info[j].gid for j in range(n.value)))

@@ -1,6 +1,6 @@
 @font-face {
   font-family: FontComputer;
-  src: url(../FontComputer.ttf?f5599ee2) format('truetype');
+  src: url(../FontComputer.ttf?56ef30ce) format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -883,7 +883,7 @@ code {
   width: min(93vw, 560px);
 }
 .proof {
-  padding: 20px;
+  padding: 14px 16px 18px;
   text-align: center;
 }
 .proof code {
@@ -894,13 +894,33 @@ code {
 }
 .proof canvas {
   display: block;
-  width: min(100%, 51dvh, 450px);
+  width: min(100%, max(246px, 94dvh - 332px), 450px);
   margin: 8px auto;
 }
 .proof p {
   font-size: .93rem;
   margin: 8px auto 0;
   max-width: 48ch;
+}
+.experiments {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 6px;
+}
+.experiments button {
+  font-size: clamp(.8rem, 3.75vw, .95rem);
+  padding: 6px 2px;
+  border-bottom: 3px solid transparent;
+}
+.experiments button[aria-pressed='true'] {
+  font-weight: 700;
+  border-bottom-color: currentColor;
+}
+.proof .proof-note {
+  max-width: none;
+  color: #49495a;
+  font-size: .8rem;
 }
 #lookup-status {
   font-weight: 600;
@@ -914,8 +934,8 @@ code {
 .switch {
   flex-wrap: wrap;
   gap: 8px 16px;
-  font: 600 1rem var(--mono);
-  margin: 14px auto;
+  font: 600 clamp(.83rem, 3.75vw, 1rem) var(--mono);
+  margin: 9px auto;
 }
 #lookup-options button {
   padding: 6px 16px;
