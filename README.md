@@ -22,16 +22,14 @@ Switch fonts to reveal the text again.
 
 ## How it works
 
-FontComputer uses OpenType glyph substitutions (GSUB) to calculate and draw as the editor shapes a line of text.
+`BOOTPLOT SIN(X)` draws the sine wave. `;@F:` selects FontComputer in a second window, where `BOOT6*7=` calculates **42**.
 
 ![One line splits at the font selector. The text shaper runs the GSUB program for the outer graph. An interpreter in the font reads the same program for the inner calculator.](media/how-it-works.svg)
 
-`;@F:` opens a document and selects FontComputer inside it. The two computers have separate program counters and share the same [arithmetic](src/arithmetic.py) and [drawing rules](src/desktop.py).
+Both computers use the same OpenType glyph substitution table (GSUB). HarfBuzz follows the outer control instructions directly. For the inner computer, **the font reads those same instructions as data**.
 
 <details>
-<summary><strong>Inside FontComputer.ttf</strong> · OpenType tables and a GSUB instruction trace</summary>
-
-#### From text to pixels
+<summary><strong>From text to pixels</strong> · Inside FontComputer.ttf</summary>
 
 HarfBuzz turns the 27 characters above into 147 glyphs in one pass. The diagram uses the 127 resulting curve segments and the outlines of glyphs `19996` and `20006` for **42**.
 
@@ -39,15 +37,34 @@ HarfBuzz turns the 27 characters above into 147 glyphs in one pass. The diagram 
 
 [Table layout](src/tables.py#L173) · [Plot samples](src/desktop.py#L321) · [Decimal multiplication](src/arithmetic.py#L412) · [Glyph outlines](src/display.py#L69)
 
-#### How the inner computer reads an instruction
+</details>
 
-The font stores its control records inside the replacement array of a `SingleSubst` lookup. Glyph `38000` reads the first 16-bit word. At program counter 9, glyph `41446` reads the child lookup index, `1120`.
+<details>
+<summary><strong>How the font reads itself</strong> · Trace one calculator instruction</summary>
 
-![The outer computer calls lookup 1120 directly. The inner interpreter reads its index through lookup 1141. Both paths select the same calculation and advance to decimal formatting after 16 rounds.](media/gsub-trace.svg)
+#### Two paths to lookup 1120
 
-The interpreter decodes 28 control records. HarfBuzz runs the underlying arithmetic and drawing lookups for both computers. The diagram labels each lookup by the type inside its Type 7 extension wrapper.
+Try `BOOT6*7=;@F:BOOT6*7=`. Both windows show **42**. At program counter (PC) 9, both computers read the same two bytes at file offset `0xA71250`. In hex, `04 60` means **1120**.
 
-[Shared bytes](src/tables.py#L141) · [Instruction fetch](src/machine.py#L415) · [Loop counter](src/machine.py#L337) · [Inner branch test](tests/run.py#L217)
+- **Outer computer** — HarfBuzz follows `LookupList[1120]` and applies it to glyph `5269`.
+- **Inner computer** — The same bytes occupy a slot in a `SingleSubst` array. Glyph `41446` becomes glyph `1120`. A ligature rule combines the lookup number and PC with the matching conditions to produce a key, glyph `38261`.
+
+The font builder creates the index for 28 possible targets. At runtime, the key expands into address glyphs that read the **actual header, Coverage and sequence offset** of lookup 1120. Glyph `5269` falls at index `5269 − 5260 = 9`. Its output sequence starts 116 bytes into the subtable.
+
+![The outer path follows the lookup list. The inner path uses glyph 38261 to address the same subtable. Glyph 39092 reads the offset, 116 bytes. Glyphs 39138 through 39140 read the count and both output glyphs.](media/gsub-trace.svg)
+
+**Where does the multiplication happen?** The three words `2, 5609, 5509` give a count and two control glyphs. `5609` enables the [calculation rules](src/arithmetic.py#L665-L685). `5509` requests another round. HarfBuzz runs the underlying arithmetic and drawing rules for both windows.
+
+#### Change one word
+
+Leave `1120` untouched. Each edit below selects the next row and skips decimal formatting. Changing the shared offset affects both windows.
+
+| Edit to a fresh copy of the TTF | Outer | Inner |
+| --- | --- | --- |
+| Shared row offset at `0xA6FFEC` · `116 → 122` | blank | blank |
+| Inner reader’s address at `0xA76F48` · `39092 → 39093` | **42** | blank |
+
+[Shared bytes](src/machine.py#L426-L443) · [Address index](src/machine.py#L463-L515) · [Return values](src/machine.py#L516-L539) · [Loop counter](src/machine.py#L365-L411)
 
 </details>
 

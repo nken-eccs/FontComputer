@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="867" viewBox="0 0 800 867"
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="928" viewBox="0 0 800 928"
      role="img" aria-labelledby="title desc">
-  <title id="title">Decoding the calculate instruction at program counter 9</title>
-  <desc id="desc">HarfBuzz applies the outer contextual lookup directly. The inner interpreter
-    uses a SingleSubst array that overlaps the controller bytes. Glyph 41446 reads the value
-    1120, the child lookup index. Child 1120 returns glyphs 5609 and 5509 to select calculation
-    and request another round. A counter limits the loop to sixteen rounds.</desc>
+  <title id="title">How the inner computer reads lookup 1120</title>
+  <desc id="desc">At program counter 9 the controller calls lookup 1120.
+    HarfBuzz follows the call for the outer computer. The inner computer reads
+    the call as a glyph substitution, then uses a prebuilt index to locate the
+    same MultipleSubst subtable. Row 9 points 116 bytes into that table.
+    The two output glyphs select calculation and a return to instruction 9.</desc>
   <defs>
     <pattern id="paper" width="4" height="4" patternUnits="userSpaceOnUse">
       <rect width="4" height="4" fill="#f5f5f9"/>
@@ -17,109 +18,95 @@
       <path d="M0 0L6 3 0 6Z" fill="#242329"/>
     </marker>
     <style>
-      text { fill:#202026; font-size:17px; font-family:Arial,Helvetica,sans-serif }
+      text { fill:#202026; font:18px Arial,Helvetica,sans-serif }
       .center { text-anchor:middle }
       .bold { font-weight:bold }
-      .mono, .value { font-family:'Courier New',monospace; font-weight:bold }
-      .value { font-size:21px }
-      .heading { font-weight:bold; font-size:21px }
-      .label { font-size:16px; fill:#454454 }
+      .mono { font-family:'Courier New',monospace; font-weight:bold }
+      .value { font-family:'Courier New',monospace; font-weight:bold; font-size:22px }
+      .title { font-weight:bold; font-size:21px }
+      .label { font-size:16px; fill:#444454 }
       .white { fill:#fffefa }
-      .edge { fill:none; stroke:#242329; stroke-width:2 }
-      .arrow { fill:none; stroke:#242329; stroke-width:2; marker-end:url(#tip) }
+      .line { stroke:#242329; stroke-width:2; fill:none }
+      .arrow { stroke:#242329; stroke-width:2; fill:none; marker-end:url(#tip) }
     </style>
   </defs>
-  <rect width="800" height="867" fill="url(#paper)" rx="8"/>
-  <rect x="24" y="24" width="760" height="827" fill="#242329"/>
-  <rect x="20" y="20" width="760" height="827" fill="#fffefa" stroke="#242329" stroke-width="2"/>
+  <rect width="800" height="928" rx="8" fill="url(#paper)"/>
+  <rect x="24" y="24" width="760" height="888" fill="#242329"/>
+  <rect x="20" y="20" width="760" height="888" fill="#fffefa" stroke="#242329" stroke-width="2"/>
   <rect x="31" y="32" width="738" height="19" fill="url(#lines)"/>
-  <rect x="189" y="26" width="422" height="30" fill="#fffefa"/>
-  <text x="400" y="49" class="heading center">How GSUB reads an instruction</text>
+  <rect x="214" y="26" width="372" height="30" fill="#fffefa"/>
+  <text x="400" y="49" class="title center">One instruction, two ways to read it</text>
+  <rect x="20" y="64" width="760" height="42" fill="#242329"/>
+  <text x="400" y="91" class="mono center white">Program counter 9  /  calculate</text>
 
-  <!-- Two program counters in the same glyph buffer. -->
-  <rect x="20" y="64" width="760" height="44" fill="#242329"/>
-  <text class="mono center white" x="400" y="92">Program counter 9   /   calculate</text>
-  <rect x="21" y="108" width="379" height="42" fill="#bfdbfc"/>
-  <rect x="400" y="108" width="379" height="42" fill="#ffdb93"/>
-  <path d="M400 108V227" class="edge"/>
+  <!-- The same two bytes at file offset 0xA71250 play two roles. -->
+  <text x="400" y="139" class="center bold">Controller rule 9 · ContextSubst #1139</text>
+  <rect x="88" y="156" width="624" height="44" fill="#efeff4"/>
+  <rect x="320" y="156" width="160" height="44" fill="#ffdb93"/>
+  <path class="line" d="M88 156H712V200H88Z M320 156V200 M480 156V200"/>
   <g class="center">
-    <text x="210" y="135" class="bold">Outer PC · glyph 5269</text>
-    <text x="590" y="135" class="bold">Inner PC · glyph 5359</text>
-    <text x="210" y="178" class="bold">HarfBuzz applies the rule</text>
-    <text x="210" y="203">directly to the outer PC glyph.</text>
-    <text x="590" y="178" class="bold">The interpreter reads the rule</text>
-    <text x="590" y="203">through SingleSubst #1141.</text>
+    <text x="204" y="185" class="mono">SequenceIndex 0</text>
+    <text x="400" y="185" class="mono">Lookup 1120</text>
+    <text x="596" y="185" class="mono">Coverage 5269</text>
   </g>
-  <path d="M210 215v22" class="arrow"/>
-  <path d="M590 215v22" class="arrow"/>
-
-  <!-- The inner read is the actual substitute array of SingleSubst format 2.
-       Index (41446 - 38000) contains the controller's LookupListIndex word. -->
-  <rect x="39" y="244" width="722" height="110" fill="#efeff4"/>
-  <text x="400" y="271" class="bold center">Shared GSUB data · 3,612 unsigned 16-bit words</text>
-  <rect x="59" y="285" width="378" height="34" fill="#d5d5e3"/>
-  <rect x="437" y="285" width="304" height="34" fill="#ffdb93"/>
-  <path d="M59 285H741V319H59Z M437 285V319" class="edge"/>
-  <text x="248" y="308" class="center mono">28 actions × 120 words</text>
-  <text x="589" y="308" class="center mono">28 rules × 9 words</text>
-  <text x="58" y="343" class="label mono">38000</text>
-  <text x="437" y="343" class="label mono center">41360</text>
-  <text x="742" y="343" class="label mono" text-anchor="end">41611</text>
-
-  <!-- ContextSubst format 3, subtable 9. All words shown in decimal. -->
-  <path d="M589 320v40H399v16" class="arrow"/>
-  <text x="42" y="402" class="bold">ContextSubst #1139 · format 3</text>
-  <text x="758" y="402" class="label" text-anchor="end">Rule 9 · address glyphs 41441–41449</text>
+  <path d="M400 200v18H213v20" class="arrow"/>
+  <path d="M400 218H587v20" class="arrow"/>
+  <rect x="40" y="242" width="346" height="105" fill="#e6f1fe"/>
+  <rect x="40" y="242" width="346" height="35" fill="#bfdbfc"/>
+  <rect x="414" y="242" width="346" height="105" fill="#fff0d4"/>
+  <rect x="414" y="242" width="346" height="35" fill="#ffdb93"/>
   <g class="center">
-    <rect x="42" y="417" width="716" height="44" fill="#efeff4"/>
-    <rect x="334" y="417" width="91" height="44" fill="#d9e8fc"/>
-    <rect x="425" y="417" width="115" height="44" fill="#ffdb93"/>
-    <rect x="540" y="417" width="218" height="44" fill="#d9e8fc"/>
-    <path class="edge" d="M42 417H758V461H42Z M334 417V461 M425 417V461 M540 417V461"/>
-    <text x="188" y="446" class="value" style="word-spacing:19px">3 1 1 12</text>
-    <text x="379" y="446" class="value">0</text>
-    <text x="482" y="446" class="value">1120</text>
-    <text x="649" y="446" class="value" style="word-spacing:14px">1 1 5269</text>
-    <text x="188" y="485" class="label">Format · counts · offset</text>
-    <text x="372" y="485" class="label">SequenceIndex</text>
-    <text x="494" y="485" class="label">Lookup index</text>
-    <text x="649" y="485" class="label">Coverage</text>
+    <text x="213" y="266" class="bold">Outer · HarfBuzz</text>
+    <text x="213" y="305">Follow the lookup index.</text>
+    <text x="213" y="330" class="mono">LookupList[1120]</text>
+    <text x="587" y="266" class="bold">Inner · GSUB interpreter</text>
+    <text x="587" y="305">Read it through SingleSubst #1141.</text>
+    <text x="587" y="330" class="mono">glyph 41446 → 1120</text>
   </g>
-  <text x="42" y="521">Coverage matches glyph 5269, so lookup 1120 runs at input position 0.</text>
-  <rect x="42" y="536" width="716" height="37" fill="#fff0d4"/>
-  <text x="400" y="560" class="center mono">SingleSubst #1141 maps glyph 41446 → 1120</text>
-  <path d="M400 575v20" class="arrow"/>
-
-  <!-- Child format 1, offset is relative to the beginning of this subtable. -->
-  <text x="42" y="620" class="bold">MultipleSubst #1120 · format 1</text>
-  <text x="758" y="620" class="label" text-anchor="end">Sequence 9 · address glyphs 39138–39140</text>
+  <path d="M213 347V451" class="arrow"/>
+  <path d="M587 347v23" class="arrow"/>
+  <rect x="414" y="374" width="346" height="56" fill="#fffefa" stroke="#242329" stroke-width="2"/>
   <g class="center">
-    <rect x="42" y="636" width="236" height="39" fill="#efeff4"/>
-    <text x="160" y="662" class="mono">5269 − 5260 = 9</text>
-    <text x="160" y="698" class="label">Coverage index</text>
-    <path d="M288 655h36" class="arrow"/>
-    <text x="399" y="662" class="mono">+116 bytes</text>
-    <text x="399" y="698" class="label">Sequence offset</text>
-    <path d="M474 655h36" class="arrow"/>
-    <rect x="524" y="636" width="234" height="39" fill="#efeff4"/>
-    <rect x="584" y="636" width="174" height="39" fill="#ffdb93"/>
-    <path d="M524 636H758V675H524Z M584 636V675 M671 636V675" class="edge"/>
-    <text x="554" y="662" class="value">2</text>
-    <text x="627" y="662" class="value">5609</text>
-    <text x="714" y="662" class="value">5509</text>
-    <text x="554" y="698" class="label">Count</text>
-    <text x="627" y="698" class="label">Action</text>
-    <text x="714" y="698" class="label">PC tag</text>
+    <text x="587" y="397" class="bold">Prebuilt index · address key</text>
+    <text x="587" y="419" class="mono">(1120, PC 9) → 38261</text>
   </g>
+  <path d="M587 430v21" class="arrow"/>
 
-  <path d="M20 717H780" class="edge"/>
-  <text x="42" y="748" class="bold">5609 selects calculation. 5509 points back to PC 9.</text>
-  <rect x="55" y="770" width="227" height="48" fill="#efeff4"/>
-  <text x="169" y="801" class="center mono">PC 9 · calculate</text>
-  <path d="M169 819v13H39v-38h15" class="arrow"/>
-  <text x="185" y="835" class="label" text-anchor="start">16 rounds in total</text>
-  <path d="M284 794H524" class="arrow"/>
-  <text x="402" y="786" class="center label">Counter expires</text>
-  <rect x="528" y="770" width="230" height="48" fill="#efeff4"/>
-  <text x="643" y="801" class="center mono">PC 10 · decimal</text>
+  <!-- The addresses in the left column are glyph IDs, one per 16-bit word. -->
+  <rect x="40" y="455" width="720" height="42" fill="#242329"/>
+  <text x="400" y="483" class="title center white">Same bytes · MultipleSubst #1120</text>
+  <rect x="40" y="497" width="720" height="36" fill="#e7e7ef"/>
+  <rect x="40" y="533" width="190" height="132" fill="#fff0d4"/>
+  <path stroke="#c5c4ce" fill="none" d="M40 577H760 M40 621H760 M230 497V665 M505 497V665"/>
+  <path class="line" d="M40 497V665H760V497"/>
+  <g class="center">
+    <text x="135" y="521" class="bold">Address glyphs</text>
+    <text x="367" y="521" class="bold">16-bit words</text>
+    <text x="632" y="521" class="bold">Field</text>
+    <text x="135" y="561" class="mono">39080–39082</text>
+    <text x="367" y="561" class="mono">1, 230, 28</text>
+    <text x="632" y="561">Header · 28 rows</text>
+    <text x="135" y="605" class="mono">39195–39199</text>
+    <text x="367" y="605" class="mono">2, 1, 5260, 5287, 0</text>
+    <text x="632" y="605">Coverage · 5260 to 5287</text>
+    <text x="135" y="649" class="mono">39092</text>
+    <text x="367" y="649" class="value">116</text>
+    <text x="632" y="649">Row 9 · offset in bytes</text>
+  </g>
+  <text x="400" y="697" class="center">Each glyph reads two bytes. The output sequence starts at glyph 39138.</text>
+  <text x="400" y="728" class="value center">39080 + 116 ÷ 2 = 39138</text>
+  <path d="M400 739v20" class="arrow"/>
+  <g class="center">
+    <rect x="43" y="763" width="228" height="70" fill="#efeff4"/>
+    <rect x="286" y="763" width="228" height="70" fill="#efeff4"/>
+    <rect x="529" y="763" width="228" height="70" fill="#efeff4"/>
+    <text x="157" y="790" class="mono">39138 → 2</text>
+    <text x="400" y="790" class="mono">39139 → 5609</text>
+    <text x="643" y="790" class="mono">39140 → 5509</text>
+    <text x="157" y="818">Two output glyphs</text>
+    <text x="400" y="818" class="bold">Select calculation</text>
+    <text x="643" y="818" class="bold">Return to PC 9</text>
+  </g>
+  <path d="M20 851H780" class="line"/>
+  <text x="400" y="886" class="center">After 16 rounds the counter advances to PC 10 for decimal formatting.</text>
 </svg>
