@@ -4,10 +4,9 @@ from pathlib import Path
 from move import ROOT, w
 from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
 from shaper import Layout, SUM, sample, write
+from interpreter import EXECUTE_RESULT, BANK, TAG
+from machine import HOST, PC
 from native import ADVANCE, PAGES
-
-
-from interpreter import BANK
 
 
 def reset(data, program):
@@ -15,17 +14,73 @@ def reset(data, program):
     t = Layout(data)
     names = program.first
     entry, = t.subtables(names["vm reset"], 5)
-    assert data[entry:entry + 6] == w(3, 1, 6)
-    first = entry + 8
-    assert t.word(first + 2) == names["vm reset address"]
-    assert t.word(first + 6) == names["vm fetch 4"]
-    assert t.word(first + 10) == names["vm discard page"]
-    assert t.word(first + 18) == ADVANCE and t.word(first + 22) == ROOT
+    # Follow all seven reset records. The final two convert the boot
+    # decision into a PC and ask the interpreter to decode its own tick.
+    tick = names["vm tick"]
+    assert data[entry:entry + 6] == w(3, 1, 7)
+    assert data[entry + 8:entry + 36] == w(
+        0, names["vm reset address"], 0, names["vm fetch 4"],
+        0, names["vm discard page"], 0, names[f"vm plus {HOST - 2}"],
+        0, ADVANCE, 0, names[f"vm plus {PC - HOST}"], 0, tick,
+    )
+    # Check the actual SequenceIndex and lookup IDs of both dispatches.
+    decode, expand, *_ = t.subtables(tick, 5)
+    assert data[decode:decode + 6] == w(3, 1, 2)
+    assert data[decode + 8:decode + 16] == w(0, names["vm start"], 0, tick)
+    assert data[expand:expand + 6] == w(3, 2, 1)
+    assert data[expand + 10:expand + 14] == w(1, names["vm frame"])
     assert t.header(ADVANCE) == t.header(names["vm plus 1"])
     address, = t.subtables(names["vm reset address"], 2)
     pair = address + t.word(address + 6)
     assert t.word(pair) == 2 and t.word(pair + 2) == BANK + PAGES - 1
     return pair + 4, pair + 2
+
+
+class Startup:
+    """Trace the two native requests and the first interpreted calls."""
+
+    def __init__(self, program):
+        self.names = program.first
+        self.events = (f"recursing to lookup {self.names['vm tick']} ".encode(),)
+        self.requests = []
+        self.frames = []
+
+    def __call__(self, message, ids):
+        # The same tag can appear in the caller and again on its tape.
+        # Follow the glyph index HarfBuzz actually passed to this tick.
+        at = int(message.split()[-1])
+        if ids[at] == PC - 1 or ids[at:at + 2] == (EXECUTE_RESULT, HOST - 1):
+            self.requests.append(ids[at:at + 2])
+        if ids[at] in (EXECUTE_RESULT, TAG, TAG + 1) and ids[at + 1:at + 2] == (1,):
+            self.frames.append(ids[at:at + 11])
+
+    def check(self, bank, reader, address, value):
+        """Assert the lookup, input, and SequenceIndex of each transition."""
+        assert self.requests == [(PC - 1,), (EXECUTE_RESULT, HOST - 1)], self.requests
+        names = self.names
+        pc = value - 1
+        key = HOST + pc
+        calls = [(f[4], f[2], f[5]) for f in self.frames[:13]]
+        assert calls == [
+            (names["vm reset"], HOST, 2),
+            (names["vm reset address"], HOST, 0),
+            (names["vm fetch 4"], bank, 0),
+            (reader, address, 1),
+            (names["vm discard page"], bank, 0),
+            (names[f"vm plus {HOST - 2}"], value, 0),
+            (ADVANCE, HOST - 2 + value, 0),
+            (names[f"vm plus {PC - HOST}"], key, 0),
+            (names["vm tick"], PC + pc, 0),
+            (names["vm start"], PC + pc, 0),
+            (names["vm tick"], TAG + pc, 0),
+            (names["vm frame"], key, 1),
+            (ROOT, key, 2),
+        ], calls
+        # Decoding the PC leaves a two-glyph request. Its second glyph
+        # expands into the live eight-word frame tail for the controller.
+        assert self.frames[10][9:] == self.frames[11][9:] == (TAG + pc, key)
+        assert self.frames[12][:9] == (TAG + pc, 1, key, 0, ROOT, 2, 0, 0, key)
+        return calls
 
 
 def verify(data, program):

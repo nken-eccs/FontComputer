@@ -9,12 +9,17 @@
       name="description"
       content="Type BOOT in a text editor to start a computer inside a font. The font reads its own instructions to start a second computer inside the first."
     />
+    <meta property="og:title" content="A Computer Inside a Font" />
+    <meta property="og:description" content="A small computer inside a TrueType font." />
+    <meta property="og:image" content="https://nken-eccs.github.io/FontComputer/media/cover.png?73539777" />
+    <meta property="og:image:alt" content="FontComputer running inside a text editor" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="web/mark.svg" />
-    <link rel="preload" as="font" href="FontComputer.ttf?ae622365" type="font/ttf" crossorigin />
-    <link rel="stylesheet" href="web/style.css?ae622365" />
-    <script src="web/font-line.js?566ed52bf6" defer></script>
-    <script src="web/lookup.js?ae622365" defer></script>
-    <script src="web/desk.js?ae622365" defer></script>
+    <link rel="preload" as="font" href="FontComputer.ttf?73539777" type="font/ttf" crossorigin />
+    <link rel="stylesheet" href="web/style.css?73539777" />
+    <script src="web/font-line.js?73539777" defer></script>
+    <script src="web/lookup.js?73539777" defer></script>
+    <script src="web/desk.js?73539777" defer></script>
   </head>
   <body>
     <svg hidden aria-hidden="true" style="display: none" xmlns="http://www.w3.org/2000/svg">
@@ -86,10 +91,10 @@
             <button data-act="save">Save Text</button>
             <hr />
             <button data-act="font">Add a Font…</button>
-            <a href="FontComputer.ttf?ae622365" download>Download FontComputer.ttf</a>
+            <a href="FontComputer.ttf?73539777" download>Download FontComputer.ttf</a>
             <hr />
             <button data-act="defaults">Reset Example</button>
-            <button data-act="lookup">Change One Word…</button>
+            <button data-act="dispatch">Inside the Font…</button>
             <button data-act="help">Help</button>
             <a href="https://github.com/nken-eccs/FontComputer" target="_blank" rel="noopener">
               View on GitHub ↗
@@ -109,14 +114,14 @@
           </div>
         </details>
         <button class="wide" data-act="help">Help</button>
-        <button class="wide experiment" data-act="lookup">Change One Word</button>
+        <button class="experiment" data-act="dispatch" aria-label="Inside the Font">Inside<span> the Font</span></button>
       </nav>
       <div class="right">
-        <button data-act="movie" class="play">
+        <button data-act="movie" class="play" aria-label="Watch Demo">
           <svg><use href="#play" /></svg>
           Watch Demo
         </button>
-        <a class="download" href="FontComputer.ttf?ae622365" download aria-label="Download Font">
+        <a class="download" href="FontComputer.ttf?73539777" download aria-label="Download Font">
           <svg><use href="#save" /></svg>
           <span>Download Font</span>
         </a>
@@ -245,38 +250,52 @@
         controls
         playsinline
         preload="none"
-        poster="media/cover.png"
+        poster="media/cover.png?73539777"
         aria-label="FontComputer demo"
-        src="media/FontComputer.mp4"
+        src="media/FontComputer.mp4?73539777"
       ></video>
       <div class="dialogbar">
-        <span>00:46</span>
-        <a href="media/FontComputer.mp4" download>Download Video</a>
+        <span id="duration">MP4</span>
+        <a href="media/FontComputer.mp4?73539777" download>Download Video</a>
       </div>
     </dialog>
     <dialog id="lookup" aria-labelledby="lookup-title">
       <div class="titlebar">
         <button class="box close" data-act="dismiss" aria-label="Close experiment"></button>
         <div class="stripes"></div>
-        <h2 id="lookup-title">Change One Word</h2>
+        <h2 id="lookup-title">Inside the Font</h2>
         <div class="stripes"></div>
       </div>
+      <div class="experiments" role="group" aria-label="Experiment">
+        <button data-experiment="dispatch">Boot twice</button>
+        <button data-experiment="reader">Read the reader</button>
+        <button data-experiment="lookup">Follow an offset</button>
+      </div>
       <section class="proof">
-        <div class="experiments" role="group" aria-label="Experiment">
-          <button data-experiment="lookup">Follow an offset</button>
-          <button data-experiment="reader">Read the reader</button>
+        <div class="specimen">
+          <code id="lookup-text"></code>
+          <canvas id="lookup-preview" role="img"
+            aria-label="One line set in the selected copy of FontComputer" hidden></canvas>
+          <span id="proof-loading" role="status">Loading the font…</span>
         </div>
-        <code id="lookup-text">BOOTPLOT SIN(X);@FontComputer:BOOT3+4=</code>
-        <canvas id="lookup-preview" role="img" aria-label="One line set in the selected copy of FontComputer" hidden></canvas>
-        <div class="switch">
-          <span id="lookup-label"></span>
-          <div id="lookup-options" role="group" aria-label="Byte offset"></div>
+        <div class="inspector">
+          <h3 id="lookup-heading"></h3>
+          <p id="lookup-description"></p>
+          <span id="field-label" hidden></span>
+          <div id="lookup-options" role="group"></div>
+          <div id="paths" hidden aria-label="Decoder locations">
+            <div class="path-head"><span id="lookup-label"></span><span>Offset</span><span>Key</span></div>
+            <div class="route"><span>Original</span><b></b><b></b></div>
+            <div class="route"><span>Copy</span><b></b><b></b></div>
+          </div>
+          <p id="lookup-status" role="status"></p>
         </div>
-        <p id="lookup-status" role="status"></p>
-        <p id="lookup-description"></p>
-        <p class="proof-note">Only one 16-bit word differs from the original font.
-          <a href="https://github.com/nken-eccs/FontComputer#how-it-works" target="_blank" rel="noopener">How it works ↗</a></p>
       </section>
+      <div class="dialogbar">
+        <span>Same text in every step</span>
+        <a href="https://github.com/nken-eccs/FontComputer#how-it-works" target="_blank"
+           rel="noopener">How it works ↗</a>
+      </div>
     </dialog>
     <dialog id="help" aria-labelledby="help-title">
       <div class="titlebar">
@@ -309,16 +328,20 @@
             <code>5X</code>. The peaks move closer together on the smaller screen. The outer curve stays put.
           </li>
         </ul>
-        <h3>Let the font read itself</h3>
+        <h3>Inside the font</h3>
         <p>
-          Both computers share a control program. During startup the inner computer calls
-          the same rule again, remembers where it left off, and returns to finish the job.
+          In the editor that FontComputer draws, you can choose FontComputer again.
+          That choice has a counterpart inside the font. During startup its interpreter reads
+          one of the rules that make up the interpreter itself and follows a call back to
+          that rule. The browser’s text engine still runs the outer loop.
         </p>
         <p>
-          Try the two experiments. <button class="inline" data-act="lookup">Follow an offset</button>
-          to a different rule, or <button class="inline" data-act="reader">read the reader</button>
-          to see the font look up its own instructions. Compare the original font with a copy that
-          differs by one word. Your document stays untouched.
+          Try <button class="inline" data-act="dispatch">Boot twice</button> to move a rule
+          and change one word in its copy. Or
+          <button class="inline" data-act="reader">read the reader</button> and
+          <button class="inline" data-act="lookup">follow an offset</button> to explore
+          the bytes behind the screen. Each experiment uses temporary copies of the font.
+          Your document stays untouched.
         </p>
         <h3>Start from scratch</h3>
         <p>

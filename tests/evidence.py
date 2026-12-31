@@ -8,15 +8,12 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-from move import ROOT
-from readers import reset
+from readers import Startup, reset
 from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
 from shaper import Layout, MIX, PLOT, sample, version, write
-from native import ADVANCE
 
 from arithmetic import SUM
-from interpreter import TAG, BANK
-from machine import HOST
+from interpreter import BANK
 
 
 LINE = "BOOTPLOT SIN(X);@F:BOOT3+4="
@@ -50,6 +47,10 @@ def check_screens(font):
     x, y = strokes(a[140:]), strokes(b[140:])
     assert len(x) == len(y) == 127 and all(i != j for i, j in zip(x, y))
     print("Figure 2. All 140 outer IDs match. All 127 inner stroke IDs differ.")
+
+    reverse_edit = shape(font, PLOT.replace("SIN", "COS", 1))
+    assert reverse_edit[:140] != a[:140] and reverse_edit[140:] == a[140:]
+    print("Changing the outer SIN to COS preserved all 139 inner glyph IDs.")
 
     mixed = shape(font, MIX)
     assert len(MIX) == 27 and len(mixed) == 147 and mixed[:138] == outer
@@ -105,40 +106,18 @@ def check_reader(font, program, baseline):
     print(f"Lookup {reader}. The array starts at LookupList + {array - table.list}.")
     print(f"Coverage begins at LookupList + {coverage - table.list}.")
 
-    # At each interpreter tick the frame holds the lookup number and
-    # the input glyph. The next call's input is the reader's output.
-    calls = []
-    tag = TAG
-
-    def observe(message, ids):
-        if tag in ids:
-            i = ids.index(tag)
-            if ids[i + 1] == 1 and int(message.split()[-1]) == i:
-                calls.append((ids[i + 4], ids[i + 2]))
-
-    tick = program.first["vm tick"]
-    observe.events = (f"recursing to lookup {tick} ".encode(),)
     letters = tuple(glyphs.edit(2, ch) for ch in "BOOT3+4=")
     literal = (*baseline[:138], glyphs.EDITOR + 5, *letters, glyphs.E_CARET + 8)
     for offset, expected in enumerate((literal, baseline)):
-        calls.clear()
+        observe = Startup(program)
         write(trial, address, key + offset)
         result = shape(trial, LINE, observe)
         assert result == shape(trial, LINE) == expected
         value = table.word(coverage + 2 * offset)
         assert (trial == font) == (offset == 1)
-        assert calls[:8] == [
-            (program.first["vm reset"], HOST),
-            (program.first["vm reset address"], HOST),
-            (program.first["vm fetch 4"], BANK + 127),
-            (reader, key + offset),
-            (program.first["vm discard page"], BANK + 127),
-            (program.first[f"vm plus {HOST - 2}"], value),
-            (ADVANCE, HOST - 2 + value),
-            (ROOT, HOST - 1 + value),
-        ], calls
+        calls = observe.check(BANK + 127, reader, key + offset, value)
         print(f"Address {key + offset} returned {value}. Output has {len(result)} glyphs.")
-        print("Observed calls as (lookup, input)", calls)
+        print("Interpreted (lookup, input, SequenceIndex)", calls)
     print("All 138 outer glyph IDs match. The inner window shows BOOT3+4= or 7.")
 
 

@@ -222,6 +222,12 @@ function openDialog(id) {
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
   $(id).showModal();
 }
+video.addEventListener('loadedmetadata', () => {
+  const seconds = Math.round(video.duration);
+  if (!Number.isFinite(seconds)) return;
+  const two = (n) => String(n).padStart(2, '0');
+  $('duration').textContent = two(Math.floor(seconds / 60)) + ':' + two(seconds % 60);
+});
 video.addEventListener('error', () => {
   if ($('movie').open) notify('Download the video to play it.');
 });
@@ -236,7 +242,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
 }
 
 const actions = {
-  lookup: showLookup,
+  dispatch: () => showLookup('dispatch'),
+  lookup: () => showLookup('lookup'),
   reader: () => showLookup('reader'),
   new() {
     if ($('help').open) $('help').close();
@@ -278,16 +285,6 @@ const actions = {
     editor.scrollLeft = 0;
   },
   movie() {
-    const calc = current === 'calc';
-    const clip = calc ? 'Calculator.mp4' : 'FontComputer.mp4';
-    const path = 'media/' + clip;
-    if (video.getAttribute('src') !== path) {
-      video.poster = calc ? 'media/Calculator.png' : 'media/cover.png';
-      video.src = path;
-      $('movie-title').textContent = clip;
-      $('movie').querySelector('a[download]').href = path;
-      $('movie').querySelector('.dialogbar span').textContent = calc ? '00:27' : '00:46';
-    }
     openDialog('movie');
     if (video.ended) video.currentTime = 0;
     video.play().catch(() => {});
@@ -463,7 +460,7 @@ async function start() {
         original[key] = original[key].replaceAll(' ', '');
       }
       document
-        .querySelectorAll('article code, #lookup-text')
+        .querySelectorAll('article code')
         .forEach((c) => (c.textContent = c.textContent.replace('PLOT ', 'PLOT')));
     }
     usable = true;
@@ -483,6 +480,6 @@ async function start() {
   }
   editor.classList.add('ready');
   $('loading').hidden = true;
-  if (requested === 'lookup' || requested === 'reader') showLookup(requested);
+  if (['dispatch', 'lookup', 'reader'].includes(requested)) showLookup(requested);
 }
 start();

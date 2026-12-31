@@ -56,7 +56,7 @@ def make(data, fmt, *, first=3, second=7, table="ranges", end=8626,
         # Place both tables on the last page, far from this LookupList.
         pointers = []
         for i, tab in enumerate(tabs):
-            dest = t.list + 127 * 65536 + 4000 + 9000 * i
+            dest = t.list + 127 * 65536 + 28400 + 9000 * i
             assert not any(out[dest:dest + len(tab)])
             out[dest:dest + len(tab)] = tab
             offset = dest - (pos + 6 + 2 * len(tabs) + 8 * i)

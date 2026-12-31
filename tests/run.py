@@ -18,6 +18,7 @@ import glyphs as screen_glyphs
 import paper
 from arithmetic import ACCUMULATOR, PRODUCT
 from desktop import assemble
+from machine import PC
 from plot import VALUES, enc
 
 FULL, LEFT, INNER = range(3)
@@ -221,13 +222,14 @@ class FontComputer(unittest.TestCase):
         left = calculator(LEFT, expr, "7")
         self.assertEqual(self.font.shape(text), left + calculator(INNER, expr, "7"))
 
-        # The input ending in '=' selects a trailer containing the inner PC.
+        # The cold key asks the interpreter to select its starting PC.
+        # Replacing it with PC 1 enters the literal-text instruction directly.
         t = self.gsub + self.program.pos["trailer", 0]
         row = ord("=") - 32 + 3
         relative = struct.unpack_from(">H", self.data, t + 6 + 2 * row)[0]
         last = t + relative + 6
-        self.assertEqual(struct.unpack_from(">H", self.data, last)[0], 5350)
-        result = self.shape_with_edit(text, last, 5351)
+        self.assertEqual(struct.unpack_from(">H", self.data, last)[0], PC - 1)
+        result = self.shape_with_edit(text, last, PC + 1)
         self.assertEqual(result[: len(left)], left)
         literal = [screen_glyphs.edit(2, c) for c in "BOOT" + expr]
         self.assertEqual(

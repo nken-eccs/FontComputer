@@ -1,4 +1,4 @@
-"""Locate the two words that the site can change in the published font."""
+"""Derive the browser experiments from the current font and check both screens."""
 
 from hashlib import sha256
 import json
@@ -8,7 +8,9 @@ import sys
 
 from readers import reset
 from run import INNER, LEFT, assemble, calculator, graph, quantize, screen_glyphs as glyphs
-from shaper import Layout, sample, write
+from machine import HOST, PC
+from prefix import checksums
+from shaper import Layout, SUM, sample, write
 from native import ADVANCE
 from interpreter import BANK
 
@@ -33,6 +35,51 @@ def verify(data, fixture):
             assert result == dict.fromkeys(lines, tuple(left + right)), (name, value)
             print(name, value, "matched all glyphs in all four spellings.")
 
+    # Reproduce the relocation experiment with both spellings of the selector.
+    test = fixture["dispatch"]
+    start, dest = test["positions"]
+    size = test["length"]
+    moved = bytearray(data)
+    assert not any(moved[dest:dest + size])
+    moved[dest:dest + size] = data[start:start + size]
+    write(moved, test["entry"], test["offsets"][1])
+    edited = moved.copy()
+    write(edited, dest + test["field"], test["values"][1])
+    restored = edited.copy()
+    write(restored, test["entry"], test["offsets"][0])
+    variants = (data, moved, edited, restored)
+
+    lines = [SUM, SUM.replace("@F:", "@FontComputer:")]
+    left = calculator(LEFT, "3+4=", "7")
+    for i, variant in enumerate(variants):
+        if i:
+            checksums(variant)
+        right = literal if i == 2 else answer
+        assert sample(variant, lines)[0] == dict.fromkeys(lines, tuple(left + right))
+    print("All four dispatch states matched every glyph in both spellings.")
+
+
+def decoder(t, index):
+    """Find the start key in the decoder's output for the first program counter."""
+    header = t.header(index)
+    body, = t.subtables(index, 2)
+    coverage = body + t.word(body + 2)
+    assert t.word(header) == 2 and t.word(body) == 1
+    assert (t.word(coverage), t.word(coverage + 2)) == (2, 1)
+    assert t.word(coverage + 4) <= PC <= t.word(coverage + 6)
+    row = PC - t.word(coverage + 4) + t.word(coverage + 8)
+    sequence = body + t.word(body + 6 + 2 * row)
+    assert t.word(sequence) == 2 and t.word(sequence + 4) == HOST
+    return {
+        "lookup": index,
+        "entry": t.entry(index),
+        "positions": [header, t.list + 21000],
+        "offsets": [header - t.list, 21000],
+        "length": coverage + 10 - header,
+        "field": sequence + 4 - header,
+        "values": [HOST, HOST + 1],
+    }
+
 
 def fixture(data):
     program = assemble()
@@ -51,6 +98,7 @@ def fixture(data):
     assert t.word(address) == first + 1
     return {
         "sha256": sha256(data).hexdigest(),
+        "dispatch": decoder(t, program.first["vm start"]),
         "lookup": {
             "lookup": ADVANCE,
             "position": t.entry(ADVANCE),

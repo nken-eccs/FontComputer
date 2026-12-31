@@ -42,7 +42,7 @@ def verify(data, pages=128):
     alias = 12
     header = t.list + 22000
     dest = t.list + (pages - 1) * 65536 + 42080
-    assert t.header(alias) == t.list + 2
+    assert t.header(alias) == t.list + 32716
     assert data[header:header+16] == data[dest:dest+16] == bytes(16)
     offset = dest - (header + 8)
     moved = bytearray(data)

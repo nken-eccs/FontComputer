@@ -1,71 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460" viewBox="0 0 1000 460"
-     role="img" aria-labelledby="title description">
-  <title id="title">How lookup 1442 reads its own Coverage table</title>
-  <desc id="description">During the second boot, the replacement array begins 6 bytes into
-    a SingleSubst subtable. Its Coverage table begins 65,518 bytes into the same subtable.
-    The first two Coverage words are also replacement glyph IDs at indices 32756 and 32757.
-    An input glyph of 32756 becomes 2, the format. An input glyph of 32757 becomes 1, the
-    number of ranges. The inner computer uses those values to show BOOT3+4= as text or compute 7
-    in the inner window. The outer plot remains unchanged.</desc>
-  <style>
-    text { font-family:Inter,Arial,Helvetica,sans-serif; font-size:23px; fill:#303744 }
-    .center { text-anchor:middle }
-    .right { text-anchor:end }
-    .heading { font-weight:bold; font-size:26px }
-    .label { font-weight:bold; font-size:22px }
-    .mono { font-family:'DM Mono',Consolas,'Liberation Mono',monospace; font-size:27px }
-    .muted { fill:#5e6b79 }
-    .read { fill:#99321e }
-    .result { fill:#006b62 }
-    .dimension { stroke:#303744; fill:none; stroke-width:2 }
-    .wire { stroke:#99321e; fill:none; stroke-width:2.5 }
-  </style>
-  <rect width="1000" height="460" fill="#eff2f3"/>
-  <text x="24" y="40" class="heading">Lookup 1442</text>
-  <text x="976" y="40" class="right">The reader for page 127 can read its own Coverage table.</text>
-
-  <!-- Both offsets start at the beginning of the SingleSubst subtable. -->
-  <path d="M24 137V90H159M352 90H475" class="dimension"/>
-  <path d="M487 90L473 83V97Z" fill="#303744"/>
-  <text x="255" y="98" class="center label">65,518 bytes</text>
-  <path d="M490 137V75H612M831 75H909V137" class="dimension"/>
-  <text x="719" y="83" class="center label">Coverage table</text>
-  <text x="580" y="128" class="center label">Format</text>
-  <text x="760" y="128" class="center label">Range count</text>
-
-  <!-- The two amber words have simultaneous roles. They occur only once in the font. -->
-  <rect x="24" y="145" width="952" height="70" fill="#fff"/>
-  <rect x="24" y="145" width="168" height="70" fill="#dce1e3"/>
-  <rect x="490" y="145" width="360" height="70" fill="#ffdc90"/>
-  <rect x="850" y="145" width="59" height="70" fill="#ffedc7"/>
-  <path d="M192 145V215M490 145V215M670 145V215M850 145V215M909 145V215" stroke="#aeb9c2" stroke-width="1.5"/>
-  <path d="M24 145H976M24 215H976" class="dimension"/>
-  <text x="108" y="174" class="center label">Header</text>
-  <text x="108" y="201" class="center">6 bytes</text>
-  <text x="341" y="174" class="center label">Replacement array</text>
-  <text x="341" y="201" class="center muted">2 bytes per entry</text>
-  <text x="580" y="193" class="center mono" style="font-size:39px">2</text>
-  <text x="760" y="193" class="center mono" style="font-size:39px">1</text>
-  <text x="879" y="186" class="center mono">…</text>
-  <text x="942" y="186" class="center mono muted">…</text>
-
-  <rect y="216" width="1000" height="244" fill="#fcf5f0"/>
-  <path d="M192 220V240H224M461 240H490M850 240H976V220" class="wire"/>
-  <text x="341" y="248" class="center label read">Input glyph ID</text>
-  <text x="580" y="249" class="center mono read">32756</text>
-  <text x="760" y="249" class="center mono read">32757</text>
-  <path d="M580 262V274H548V288M760 262V274H812V288" class="wire"/>
-  <path d="M548 298L541 286H555ZM812 298L805 286H819Z" fill="#99321e"/>
-  <text x="24" y="302" class="heading read">Where Coverage begins</text>
-  <text x="24" y="343" class="mono">(65518 − 6) ÷ 2 = <tspan class="read">32756</tspan></text>
-  <text x="24" y="381">Each highlighted word also</text>
-  <text x="24" y="414">serves as a replacement ID.</text>
-
-  <text x="548" y="326" class="center label">The reader returns 2</text>
-  <text x="812" y="326" class="center label">The reader returns 1</text>
-  <rect x="434" y="345" width="228" height="64" fill="#cfece5"/>
-  <rect x="698" y="345" width="228" height="64" fill="#cfece5"/>
-  <text x="548" y="387" class="center mono result">BOOT3+4=</text>
-  <text x="812" y="387" class="center mono result">7</text>
-  <text x="680" y="441" class="center">The value selects the first instruction to run.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="456" viewBox="0 0 1000 456" role="img" aria-labelledby="t d">
+<title id="t">The same two bytes serve as an instruction field and as a glyph</title><desc id="d">The replacement array of lookup 1442 begins six bytes from the start of its subtable. Coverage starts at byte 65518. The format and range count in Coverage are also the replacements at positions 32756 and 32757.</desc>
+<rect x="0" y="0" width="1000" height="456" fill="#faf9f5"/>
+<rect x="0" y="0" width="1000" height="59" fill="#242930"/>
+<text x="22" y="39" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="start" font-size="26" fill="#ffffff">Lookup 1442</text>
+<text x="976" y="39" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="normal" text-anchor="end" font-size="23" fill="#ffffff">The replacement array contains Coverage</text>
+<text x="22" y="101" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="start" font-size="23" fill="#303744">How the rule is stored</text>
+<path d="M447 113L447 97" stroke="#303744" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M447 97L562 97" stroke="#303744" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M810 97L911 97" stroke="#303744" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M911 97L911 113" stroke="#303744" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="684" y="104" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="24" fill="#303744">Coverage</text>
+<text x="549" y="139" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="22" fill="#303744">Format</text>
+<text x="755" y="139" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="22" fill="#303744">Range count</text>
+<text x="100" y="139" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="22" fill="#303744">Header</text>
+<text x="310" y="139" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="22" fill="#303744">Replacements</text>
+<rect x="20" y="155" width="960" height="68" fill="#e4e8ea"/>
+<rect x="180" y="155" width="800" height="68" fill="#ffffff"/>
+<rect x="447" y="155" width="410" height="68" fill="#ffdc90"/>
+<rect x="857" y="155" width="54" height="68" fill="#ffecbd"/>
+<path d="M180 155L180 223" stroke="#a7aaad" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M447 155L447 223" stroke="#a7aaad" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M652 155L652 223" stroke="#a7aaad" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M857 155L857 223" stroke="#a7aaad" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M911 155L911 223" stroke="#a7aaad" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M20 155L980 155" stroke="#303744" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M20 223L980 223" stroke="#303744" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="100" y="197" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="normal" text-anchor="middle" font-size="23" fill="#303744">6 bytes</text>
+<text x="310" y="197" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="normal" text-anchor="middle" font-size="23" fill="#303744">2 bytes each</text>
+<text x="549" y="201" font-family="DM Mono,Consolas,Liberation Mono,monospace" font-weight="normal" text-anchor="middle" font-size="37" fill="#303744">2</text>
+<text x="755" y="201" font-family="DM Mono,Consolas,Liberation Mono,monospace" font-weight="normal" text-anchor="middle" font-size="37" fill="#303744">1</text>
+<text x="884" y="201" font-family="DM Mono,Consolas,Liberation Mono,monospace" font-weight="normal" text-anchor="middle" font-size="37" fill="#303744">…</text>
+<text x="946" y="201" font-family="DM Mono,Consolas,Liberation Mono,monospace" font-weight="normal" text-anchor="middle" font-size="37" fill="#303744">…</text>
+<text x="21" y="264" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="start" font-size="23" fill="#303744">How the rule is read</text>
+<text x="21" y="304" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="normal" text-anchor="start" font-size="22" fill="#303744">Input glyph IDs begin at 0.</text>
+<text x="21" y="337" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="normal" text-anchor="start" font-size="22" fill="#303744">Coverage starts at byte 65518.</text>
+<text x="21" y="382" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="start" font-size="21" fill="#5e6b79">First overlapping index</text>
+<text x="205" y="421" font-family="DM Mono,Consolas,Liberation Mono,monospace" font-weight="normal" text-anchor="middle" font-size="24" fill="#303744">(65518 − 6) ÷ 2 = 32756</text>
+<path d="M549 224L549 241L540 241L540 256" stroke="#99321e" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M540 260L545.6 249.6L534.4 249.6Z" fill="#99321e"/>
+<text x="540" y="289" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="24" fill="#99321e">Glyph 32756</text>
+<text x="540" y="324" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="normal" text-anchor="middle" font-size="23" fill="#303744">returns 2</text>
+<path d="M540 337L540 355" stroke="#006b62" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M540 363L547 350L533 350Z" fill="#006b62"/>
+<rect x="407" y="368" width="266" height="57" fill="#cfece5"/>
+<text x="540" y="404" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="22" fill="#006b62">Keep the letters</text>
+<path d="M755 224L755 241L828 241L828 256" stroke="#99321e" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M828 260L833.6 249.6L822.4 249.6Z" fill="#99321e"/>
+<text x="828" y="289" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="24" fill="#99321e">Glyph 32757</text>
+<text x="828" y="324" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="normal" text-anchor="middle" font-size="23" fill="#303744">returns 1</text>
+<path d="M828 337L828 355" stroke="#006b62" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M828 363L835 350L821 350Z" fill="#006b62"/>
+<rect x="695" y="368" width="266" height="57" fill="#cfece5"/>
+<text x="828" y="404" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="bold" text-anchor="middle" font-size="22" fill="#006b62">Start the computer</text>
 </svg>

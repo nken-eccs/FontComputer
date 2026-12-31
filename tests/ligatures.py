@@ -51,7 +51,7 @@ def make(data, *, pos=1, components=(5123,), kind="single", misses=0,
         page = t.long(entry + 8) + t.long(entry + 12) - 65536
         pointers = []
         for i, sub in enumerate(tables):
-            dest = page + 1240 + 512 * i
+            dest = page + 28400 + 512 * i
             assert not any(out[dest:dest + len(sub)])
             out[dest:dest + len(sub)] = sub
             offset = dest - (at + 6 + 2 * len(tables) + 8 * i)
@@ -76,6 +76,7 @@ VARIANTS = {
     "three-components": dict(components=(267, 1337)),
     "four-components": dict(pos=0, components=(208, 1317, 250)),
     "five-components": dict(components=(534, 63820, 17854, 2233)),
+    "twenty-three-components": dict(components=tuple(range(151, 173)), extension=True),
     "list": dict(kind="list"),
     "ranges": dict(kind="ranges"),
     "order": dict(misses=2),

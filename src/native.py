@@ -55,7 +55,9 @@ class Directory:
         # That offset points to five unused directory entries at +2504,
         # forming an inactive lookup like those at +2 and +256.
         from boot import RESERVED
-        put(2, *([2] * RESERVED))
+        # Unused entries can share a one-subtable identity lookup. The
+        # words below override the entries that double as real headers.
+        put(2, *([ALIAS] * RESERVED))
         put(2, 2, 2, 2, AUX, AUX)
         put(256, 2, 2, 2, AUX, AUX)
         put(self.bridge, 2, 2, 2, ALIAS, ALIAS)
@@ -120,4 +122,31 @@ def link_control(linker, actions, controller, first, start):
         put(pos + 8, body)
         pos += 8 + len(body)
     assert pos <= ALIAS, pos - ARENA
+    # Keep the frequently interpreted dispatch code on the same page
+    # as the controller. The existing directory aliases divide the free
+    # space in two, so use either gap in order of decreasing lookup size.
+    windows = [[meta + 10, d.bridge + ALIAS], [d.bridge + ALIAS + len(multiple({301: [301]})), END]]
+    from machine import HOST, PC
+    names = ["vm tick", "vm start", "vm frame", "vm reset", "vm fetch 4",
+             "vm reset address", "vm discard page", f"vm plus {HOST - 2}", f"vm plus {PC - HOST}"]
+    def size(name):
+        _, tabs = linker.ops[name]
+        return 6 + 2 * len(tabs) + sum(map(len, tabs))
+    for name in sorted(names, key=size, reverse=True):
+        kind, tabs = linker.ops[name]
+        length = size(name)
+        window = next((w for w in windows if w[1] - w[0] >= length), None)
+        if window is None:
+            continue
+        base = window[0]
+        window[0] += length
+        heads[name] = base
+        cursor = 6 + 2 * len(tabs)
+        offsets = []
+        for i, body in enumerate(tabs):
+            offsets.append(cursor)
+            linker.pos[name, i] = linker.ll + base + cursor
+            put(base + cursor, body)
+            cursor += len(body)
+        put(base, w(kind, 0, len(tabs), *offsets))
     return heads, layer

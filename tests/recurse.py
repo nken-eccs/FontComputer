@@ -35,7 +35,7 @@ def install(data, depth, pos=0, fmt=1, extended=False):
             ext = head + 6 + 2 * len(tabs)
             pointers = []
             for i, tab in enumerate(tabs):
-                dest = t.list + (127 << 16) + 5000 + 512 * i
+                dest = t.list + (127 << 16) + 28400 + 512 * i
                 assert not any(out[dest:dest + len(tab)])
                 out[dest:dest + len(tab)] = tab
                 offset = dest - ext

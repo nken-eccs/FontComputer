@@ -424,12 +424,27 @@ def clock(linker, registers):
             gate = "park terminal operands"
             linker.op(gate, 1, single({q: park[q] for q in grid}), False)
         start = len(linker.roots)
+        # These dense loads now run through the controller's GSUB decoder.
+        # Keep the target lookup bodies in place as its source of data.
+        loads = {"zip/load predicate": "vm columns", "segments/load grid": "vm strokes"}
+        slots = [loads.get(slot, slot) for slot in slots]
         for _ in range(n):
             linker.repeat(*fetch, gate, wake, *slots)
             if j + 1 < len(order):
                 linker.repeat("restore")
             linker.repeat(*finish)
         linker.program_phases[name] = (start, len(linker.roots))
+    # Deferred reverse-context predicates are only invoked as root passes.
+    # Keep one directory slot per scheduled pass, not an extra copy of all
+    # of their subtables under the unused construction-time lookup ID.
+    scheduled = set(linker.roots)
+    for index in linker.roots:
+        name = linker.order[index - linker.count]
+        if name.endswith("/match predicate") and linker.first[name] not in scheduled:
+            base = linker.first[name] - linker.count
+            assert linker.order[base] == name and linker.ops[name][0] == 8
+            linker.order[base] = "directory alias"
+            linker.first[name] = index
     link_controller(linker, order)
     linker.op("halt", 2, multiple({PC + pc: [], HOST + pc: []}))
 
@@ -467,8 +482,8 @@ def controller(linker, program, order):
         put("memory " + str(page), 1, b"")
     from interpreter import compile_reader
     fetch = compile_reader(linker, mem, root)
-    targets = [*range(HOST, HOST + PC_CAPACITY), *range(PC, PC + PC_CAPACITY)]
-    entry = ctx([targets], [(0, root), (0, linker.first["vm start"])])
+    targets = [*range(HOST, HOST + PC_CAPACITY), *range(PC - 1, PC + PC_CAPACITY)]
+    entry = ctx([targets], [(0, root), (0, linker.first["vm tick"])])
     linker.ops["enter controller"] = (5, [entry])
     return ["enter controller", *fetch]
 

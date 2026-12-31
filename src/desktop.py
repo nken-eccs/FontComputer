@@ -58,7 +58,7 @@ def menu(linker):
         2,
         multiple(
             {
-                v: [glyphs.raw(chr(i + 32)), glyphs.STOP, machine.PC]
+                v: [glyphs.raw(chr(i + 32)), glyphs.STOP, machine.PC - 1]
                 for i, v in enumerate(glyphs.ascii_gids)
             }
         ),

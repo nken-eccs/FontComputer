@@ -7,6 +7,7 @@ from move import BASE, ROOT, WINDOW, w
 from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
 from shaper import CASES, SUM, Layout, sample, version, write
 from split import prepare
+from readers import Startup, reset
 
 
 def active_commit(t):
@@ -84,6 +85,8 @@ def verify_normal(data, program):
     commits = []
 
     def observe(message, ids):
+        if message.startswith(startup.events):
+            startup(message, ids)
         if message.startswith(f"end lookup {number} ".encode()):
             commits.append(ids)
         if not message.startswith(b"recursing ") or 44002 not in ids:
@@ -108,13 +111,16 @@ def verify_normal(data, program):
 
     observe.events = (f"recursing to lookup {tick} ".encode(),
                       f"end lookup {number} ".encode())
+    address, bank = reset(data, program)
     for text in ("BOOT;@F:BOOT", SUM):
+        startup = Startup(program)
         calls.clear()
         saved.clear()
         results.clear()
         commits.clear()
         traced = sample(data, [text], observer=observe)[0]
         assert traced == sample(data, [text])[0]
+        boot = startup.check(t.word(bank), program.first["memory 127"], t.word(address), 1)
         assert calls == [
             (0, ROOT, 5262), (0, decoder, 5262), (0, ROOT, 5261),
             (1, decoder, 5261), (1, ROOT, 5260),
@@ -126,6 +132,7 @@ def verify_normal(data, program):
         assert saved == [(), (b,), (b, a), (b,), ()], saved
         assert results == [(2, 5600, 5501), (1, 5601, 5502), (0, 5602, 5503)]
         assert len(commits) == 1 and 5261 in commits[0]
+        print(text, "interpreted startup (lookup, key, SequenceIndex)", boot)
         print(text, "unchanged font. Calls (depth, lookup, key)", calls)
         print("Return stack in word offsets", saved)
         print("Returned (depth, operation, continuation)", results)

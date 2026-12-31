@@ -2,23 +2,27 @@
 
 from pathlib import Path
 
-from move import ROOT, w
-from readers import reset
+from move import w
+from readers import Startup, reset
 from run import INNER, LEFT, assemble, calculator, screen_glyphs as glyphs
 from shaper import Layout, SUM, sample, write
 
-from interpreter import BANK, TAG
-from machine import HOST
-from native import ADVANCE, PAGES
+from interpreter import BANK
+from native import PAGES
 
 
 def verify(data, program):
     t = Layout(data)
     names = program.first
     address, bank = reset(data, program)
+    # Keep the test bank separate from the last reader used at reset.
+    assert t.word(bank) == BANK + PAGES - 1
+    data = bytearray(data)
+    write(data, bank, BANK + PAGES - 3)
+    t = Layout(data)
     key = t.word(bank)
     page = key - BANK
-    assert page == PAGES - 1
+    assert page == PAGES - 3
 
     # Follow the actual reset call to ContextSubst format 2. Its class
     # definition maps the bank glyph to an index in the ClassSet array.
@@ -36,17 +40,7 @@ def verify(data, program):
     text = [glyphs.edit(2, c) for c in "BOOT" + expr]
     literal = [glyphs.EDITOR + 5, *text, glyphs.E_CARET + len(text)]
     expected = {1: tuple(left + calculator(INNER, expr, "7")), 2: tuple(left + literal)}
-    calls = []
 
-    def observe(message, ids):
-        if TAG not in ids:
-            return
-        p = ids.index(TAG)
-        # A nested tick visits its parent before the active frame.
-        if ids[p + 1] == 1 and int(message.split()[-1]) == p:
-            calls.append((ids[p + 4], ids[p + 2]))
-
-    observe.events = (f"recursing to lookup {names['vm tick']} ".encode(),)
     # Neither the bank glyph nor any lookup number changes. A single
     # ClassDef edit routes the original instruction to a different reader.
     for target in (page, page - 1):
@@ -68,19 +62,10 @@ def verify(data, program):
             write(trial, field, cls)
             write(trial, address, operand)
             assert (trial == data) == (target == page and value == 1)
-            calls.clear()
+            observe = Startup(program)
             actual = sample(trial, [SUM], observer=observe)[0][SUM]
             assert actual == sample(trial, [SUM])[0][SUM] == expected[value]
-            assert calls[:8] == [
-                (names["vm reset"], HOST),
-                (names["vm reset address"], HOST),
-                (dispatch, key),
-                (selected, operand),
-                (names["vm discard page"], key),
-                (names[f"vm plus {HOST - 2}"], value),
-                (ADVANCE, HOST - 2 + value),
-                (ROOT, HOST - 1 + value),
-            ], calls
+            calls = observe.check(key, selected, operand, value)
             print("Bank", key, "class", cls, "dispatch and reader", calls[2:4],
                   "returned", value, "inner result", "7" if value == 1 else "BOOT3+4=")
 
