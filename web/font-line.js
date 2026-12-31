@@ -98,7 +98,15 @@ class FontLines {
         // Both forms are part of the TTF. Preserve the user's source text.
         if (!line.startsWith('BOOT')) return line;
         const full = line.replace(';@F:', ';@FontComputer:');
-        return this.compact ? full.replaceAll('BOOTPLOT ', 'BOOTPLOT') : full;
+        const compact = full.replaceAll('BOOTPLOT ', 'BOOTPLOT');
+        if (this.compact) return compact;
+        // A second space can split a line even when one plot worked.
+        // Retry the compact spelling only if it restores a single desktop.
+        if (full !== compact && full.includes(':BOOTPLOT')) {
+          const fits = (value) => Math.abs(this.width(value) / this.em - 3.5) < 0.04;
+          if (!fits(full) && fits(compact)) return compact;
+        }
+        return full;
       });
     this.px = px;
     this.top = top;
