@@ -181,7 +181,13 @@ class Linker:
         n = self.count + len(self.order)
         hsize = 2 + 2 * n
         heads = {}
+        from native import link_control
+        new, layer = link_control(self, *self.control, hsize)
+        heads.update(new)
+        hsize += len(layer)
         for key, (_, tabs) in self.ops.items():
+            if key in new:
+                continue
             heads[key] = hsize
             hsize += 6 + 10 * len(tabs)
         self.ram_word = (self.ll + hsize) // 2
@@ -191,15 +197,19 @@ class Linker:
             heads[name] = old[i]
         assert max(old) < 65536, (max(old), hsize, n, len(self.ops))
         head = bytearray(w(n, *old, *(heads[k] for k in self.order)))
+        head += layer
+        self.directory.populate(head)
         body = bytearray(self.boot[2 * self.ram :])
         for key, (kind, tabs) in self.ops.items():
-            if key in self.refs:
+            if key in self.refs or key in new:
                 continue
             for j, tab in enumerate(tabs):
                 prefix, suffix = self.wrap.get((key, j), (b"", b""))
                 self.pos[key, j] = self.ll + hsize + len(body) + len(prefix)
                 body += prefix + tab + suffix
         for key, (kind, tabs) in self.ops.items():
+            if key in new:
+                continue
             assert heads[key] == len(head)
             start = 6 + 2 * len(tabs)
             head += w(7, 0, len(tabs), *(start + 8 * i for i in range(len(tabs))))

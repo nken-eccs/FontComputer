@@ -52,7 +52,7 @@ class Assembler:
         assert key not in self.types
         self.types[key] = k
         self.cases[key] = []
-        self.names[key] = len(self.names)
+        self.names[key] = RESERVED + len(self.names)
 
     def case(self, lookup, pat, actions, label=None):
         cc = self.cases[lookup]
@@ -65,7 +65,8 @@ class Assembler:
     def head(self, buffer, tops):
         buffer.put(1, 0, buffer.off(0, "script"), buffer.off(0, "features"), 10)
         d = buffer.label("list")
-        buffer.put(len(self.names), *[buffer.off(d, lookup) for lookup in self.names])
+        buffer.put(RESERVED + len(self.names), *([2] * RESERVED),
+                   *[buffer.off(d, lookup) for lookup in self.names])
         buffer.label("script")
         buffer.put(1, 0x4446, 0x4C54, 8, 4, 0, 0, 0, 0)
         buffer.label("features")
@@ -84,6 +85,7 @@ STEP = "Step"
 CALCULATOR = "Calculator"
 LOAD = "Open"
 RAM = 512
+RESERVED = 132
 
 
 class CPU(Assembler):
@@ -342,7 +344,7 @@ class CPU(Assembler):
                 buffer.put(
                     2, guard(d, (keys[0], keys[-1])), len(keys), *[vals[x] for x in keys]
                 )
-        vector(DIRECTORY, 0, [(lambda key=k: buffer.sym[key] - q) for k in self.names])
+        vector(DIRECTORY, RESERVED, [(lambda key=k: buffer.sym[key] - q) for k in self.names])
         vector("Clear", 0, [0] * 512)
         one("Fold", 127)
         for i in range(1, 128):

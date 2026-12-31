@@ -13,9 +13,9 @@ LIMIT = 65534 - BUS
 TAG = 22740
 HOST = 5260
 PC = 5350
+PC_CAPACITY = 40  # The next bank starts at HOST + 40.
 VP = 8540
 PCMARK = 8650
-PCPAIR = 8651
 PCPAGE = 8652
 PENDING = 5500
 SELECT = 5600
@@ -383,7 +383,7 @@ def clock(linker, registers):
                     m[pattern] = stamp = 2450 + len(tails)
                     tails[stamp] = result
 
-            for i in range(pc + 1):
+            for i in range(PC_CAPACITY):
                 pat = (op, pend + i)
                 if i == j and n > 1:
                     ret(pat + (8610 + 1,), [bank + j + 1])
@@ -413,148 +413,128 @@ def clock(linker, registers):
 
 
 def controller(linker, program, order):
-    """Emit the native program and the read sequence used by the inner screen."""
-    n = len(program)
-    ids = []
+    """Follow the native directory and relative offsets during shaping."""
+    from native import ARENA, INDEX, RAM_BASE, SIZE, Directory
+
+    d = Directory(linker)
+    n = len(order)
+    assert n < PC_CAPACITY
 
     def put(name, kind, data):
         return linker.op(name, kind, data, False)
 
-    def longmap(name, m):
-        put(name, 2, [multiple(d) for d in chunks(m, 1400)])
+    def group(name, tests, actions):
+        return put(name, 5, ctx(tests, actions))
 
-    # Real Type 2.1 children are consecutive in the GSUB. No second copy
-    # of the native records is generated for the virtual CPU.
-    ops = []
-    for k, name in enumerate(order):
-        data = multiple({HOST + i: [SELECT + k, program[PC + i][1]] for i in range(n)})
-        ops.append(data)
-        ids.append(put("action " + name, 2, data))
-    step = len(ops[0]) // 2
-    assert all(len(t) == step * 2 for t in ops)
-    offset = step * len(ids)
-    rules = [ctx([HOST + i], [(0, ids[program[PC + i][0] - SELECT])]) for i in range(n)]
-    assert all(len(t) == 18 for t in rules)
-    root = put("controller", 5, rules)
-    put("enter controller", 5, ctx([range(HOST, HOST + n)], [(0, root)]))
-    total = offset + 9 * n
-    assert total < LIMIT - 4
-    linker.alias("memory", 1, "action " + order[0], 0, w(2, 6 + 2 * total, total), b"")
-    linker.wrap["controller", n - 1] = (b"", coverage(range(BUS, BUS + total)))
+    actions = ["action " + name for name in order]
+    ids = [put(name, 2, multiple({HOST + i: program[PC + i]}))
+           for i, name in enumerate(actions)]
+    # SequenceContext Format 1 indexes rule sets through the coverage index.
+    # One matching rule for a single PC per set, with an arbitrary placement.
+    from tables import storage
+    sets = [w(1, 4, 1, 1, 0, ident) for ident in ids]
+    cov = coverage(range(HOST, HOST + n))
+    body = storage(w(1, 6 + 2 * n + sum(map(len, sets)), n), sets) + cov
+    root = put("controller", 5, body)
+    group("enter controller", [range(HOST, HOST + PC_CAPACITY)], [(0, root)])
+    linker.control = (actions, "controller", RAM_BASE)
+    mem = put("memory", 1, b"")
+    put("directory", 1, b"")
+    linker.order.extend(["directory alias"] * 8)
+    anywhere = range(65534)
+    pointers = range(RAM_BASE, RAM_BASE + SIZE // 2)
+    delta_ids = {}
 
-    # One glyph holds the PC on entry. Expand it to a small fetch packet:
-    # trial glyph, three context fields, offset, SequenceIndex and lookup ID.
-    # The status of all virtual corpus calls stays on this same text run.
-    def at(i):
-        return BUS + offset + 9 * i
+    def delta(value):
+        if value not in delta_ids:
+            table = w(1, 6, value % 65536) + coverage(anywhere)
+            delta_ids[value] = put(f"plus {value}", 1, table)
+        return delta_ids[value]
 
-    longmap(
-        "index PC", {PC + i: [PCMARK, HOST + i, *range(at(i), at(i) + 6)] for i in range(n)}
-    )
-    # Validate the supported in-record Coverage offset. One
-    # contiguous context of width one and one record per supported rule.
-    # [marker,pc,3,1,1,byte_offset,seq,lookup] -> [address,seq,lookup]
-    query = {(PCMARK, HOST + i, 3, 1, 1, 12): 2360 + i for i in range(n)}
-    put("get guard", 4, ligatures(query.items()))
-    longmap(
-        "guard address",
-        {2360 + i: [PCMARK, HOST + i, *range(at(i) + 6, at(i) + 9)] for i in range(n)},
-    )
-    # Consume the singleton Coverage, test SequenceIndex, dispatch the
-    # lookup index from the record, not from an instruction's ordinal.
-    match = {
-        (PCMARK, HOST + i, 1, 1, HOST + i, 0, ident): BUS + k * n + i
-        for i in range(n)
-        for k, ident in enumerate(ids)
-    }
-    put("call", 4, ligatures(match.items()))
+    transfers = {}
 
-    # Read the native child header and its sequence pointer.
-    def operands(k, i):
-        base = BUS + k * step
-        return [
-            PCPAIR,
-            2350 + k,
-            *range(base, base + 3),
-            *range(base + step - 5, base + step),
-            base + 3 + i,
-        ]
+    def transfer(name, src, dest, bits, half=True, sign=1):
+        """Transfer a register into others one hexadecimal digit at a time.
 
-    longmap(
-        "lookup address",
-        {BUS + k * n + i: operands(k, i) for k in range(len(ids)) for i in range(n)},
-    )
-    resolve = {
-        (
-            PCPAIR,
-            2350 + k,
-            1,
-            2 * (step - 5),
-            n,
-            2,
-            1,
-            HOST,
-            HOST + n - 1,
-            0,
-            2 * (3 + n + 3 * j),
-        ): BUS + k * n + j
-        for k in range(len(ids))
-        for j in range(n)
-    }
-    put("dereference", 4, ligatures(resolve.items()))
-    longmap(
-        "sequence address",
-        {
-            BUS + k * n + j: [
-                PCPAGE,
-                *range(BUS + k * step + 3 + n + 3 * j, BUS + k * step + 6 + n + 3 * j),
-            ]
-            for k in range(len(ids))
-            for j in range(n)
-        },
-    )
-    # The interpreted call returns exactly the two words of the native
-    # MultipleSubst. Validate its count before changing namespaces for PC.
-    put(
-        "virtual return",
-        8,
-        rev(
-            [range(SELECT, SELECT + len(ids)), 2, PCPAGE],
-            {PENDING + i: VP + i for i in range(n + 1)},
-            [],
-        ),
-    )
-    # If the return is not tagged as virtual, never consume its address
-    # in the host's PC namespace. A corrupt record stays uncommitted.
-    put(
-        "validate return",
-        8,
-        rev(
-            [range(65534), PCPAGE],
-            {SELECT + i: 700 for i in range(n)},
-            [range(PENDING, PENDING + n + 1)],
-        ),
-    )
-    put("valid count", 4, ligatures([((PCPAGE, 2), PCMARK)]))
-    put("retire marker", 2, multiple({PCMARK: []}))
-    return [
-        "enter controller",
-        "index PC",
-        "memory",
-        "get guard",
-        "guard address",
-        "memory",
-        "call",
-        "lookup address",
-        "memory",
-        "dereference",
-        "sequence address",
-        "memory",
-        "virtual return",
-        "validate return",
-        "valid count",
-        "retire marker",
-    ]
+        Each match removes the most significant remaining digit. For a
+        byte offset, bit zero remains as a check on word alignment.
+        The same arithmetic serves every supported address.
+        """
+        positions = [j - src for j in dest]
+        rows = []
+        radix_bits = 4
+        key = (tuple(positions), half, sign, bits)
+        calls = (bits - int(half) + radix_bits - 1) // radix_bits
+        if key in transfers:
+            return [(src, transfers[key])] * calls
+        for b in reversed(range(int(half), bits, radix_bits)):
+            digit = min(radix_bits, bits - b)
+            for digit_value in reversed(range(1, 1 << digit)):
+                v = digit_value << b
+                ops = [(0, delta(-v))]
+                ops.extend((j, delta(sign * (v >> int(half)))) for j in positions)
+                tests = [range(v, v + (1 << b))] + [anywhere] * max(positions)
+                rows.append(ctx(tests, ops))
+        ident = put(name, 5, rows)
+        transfers[key] = ident
+        return [(src, ident)] * calls
+
+    tag = 44000
+    current = range(tag, tag + PC_CAPACITY)
+    index = INDEX + root - d.first
+    base = RAM_BASE
+    # Format 1 uses the coverage index to locate a SequenceRuleSet.
+    # All supported first glyphs belong to a single contiguous range.
+    # Offset of pointer = 3 + (HOST + i) - rangeStart, in 16-bit words.
+    bias = 32
+    frames = {}
+    for i in range(PC_CAPACITY):
+        seed = [base + j for j in (3, 1, 2, 3 + i + bias, 0, 1, 0, 1, 2, 3)]
+        frames[PC + i] = [tag + i, index, *seed, PCMARK]
+    put("begin read", 2, multiple(frames))
+    # Registers 1..11: header, table, coverage, range start, RuleSet,
+    # rule count, rule offset, input count, action count, sequence, child.
+    # Decode header and table from their respective bases. Each loaded
+    # offset then advances only the pointers relative to that structure.
+    scan = [(1, delta(-ARENA))]
+    scan += transfer("root header", 1, range(2, 12), 11)
+    scan += [(2, mem)] + transfer("root body", 2, range(3, 12), 11)
+    scan += [(3, mem)] + transfer("root coverage", 3, [4], 11)
+    scan += [(4, mem), (4, delta(bias - HOST))]
+    scan += transfer("range start", 4, [5], 6, half=False, sign=-1)
+    scan += [(5, mem)] + transfer("set offset", 5, range(6, 12), 11)
+    scan += [(6, mem), (7, mem)] + transfer("rule offset", 7, range(8, 12), 11)
+    scan += [(j, mem) for j in range(8, 12)]
+    good = put("check rule", 4, ligatures([
+        ((tag + i, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0), tag + i) for i in range(PC_CAPACITY)]))
+    scan += [(0, good)]
+    header_range = range(ARENA, ARENA + SIZE)
+    group("find child", [current, header_range] + [pointers] * 10, scan)
+    # [tag, offset, ptr to table, ptr to sequence, ptr to Coverage, count,
+    #  three Coverage words, three output words]
+    seeds = [base + j for j in (3, 3, 1, 2, 0, 1, 2, 0, 1, 2)]
+    setup = put("add registers", 2, multiple({PCMARK: seeds}))
+    # The input glyph for lookup i is INDEX + (i - directory.first).
+    # The following directory pass replaces it with the actual Offset16.
+    group("convert ID", [current, range(d.first, d.first + d.count), PCMARK],
+          [(1, delta(INDEX - d.first)), (2, setup)])
+
+    child = [(1, delta(-ARENA))]
+    child += transfer("child header", 1, range(2, 12), 11)
+    child += [(2, mem)] + transfer("child table", 2, range(3, 12), 11)
+    child += [(3, mem), (4, mem), (5, mem)]
+    child += transfer("coverage offset", 4, range(6, 9), 11)
+    child += transfer("sequence offset", 3, range(9, 12), 11)
+    child += [(j, mem) for j in range(6, 9)]
+    accept = put("accept", 4, ligatures([
+        ((tag + i, 0, 0, 0, 0, 1, 1, 1, HOST + i), PCPAGE) for i in range(PC_CAPACITY)]))
+    child += [(0, accept)]
+    group("read action", [current, header_range] + [pointers] * 10, child)
+    end = put("retire", 2, multiple({PCPAGE: [], 2: []}))
+    group("return", [PCPAGE, 2, range(SELECT, SELECT + n), range(PENDING, PENDING + PC_CAPACITY)],
+          [(3, delta(VP - PENDING)), (1, end), (0, end)])
+    return ["enter controller", "begin read", "directory", "find child",
+            "convert ID", "directory", "read action", "memory", "return"]
 
 
 def bundle(linker, name, pipeline, repeat=1):

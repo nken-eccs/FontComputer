@@ -235,6 +235,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
 }
 
 const actions = {
+  lookup: showLookup,
   new() {
     if ($('help').open) $('help').close();
     serial++;
@@ -457,7 +458,7 @@ async function start() {
         original[key] = original[key].replaceAll(' ', '');
       }
       document
-        .querySelectorAll('article code')
+        .querySelectorAll('article code, #lookup-text')
         .forEach((c) => (c.textContent = c.textContent.replace('PLOT ', 'PLOT')));
     }
     usable = true;
@@ -477,5 +478,6 @@ async function start() {
   }
   editor.classList.add('ready');
   $('loading').hidden = true;
+  if (requested === 'lookup') showLookup();
 }
 start();

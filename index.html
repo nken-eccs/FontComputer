@@ -7,13 +7,14 @@
     <title>FontComputer — A Computer Inside a Font</title>
     <meta
       name="description"
-      content="Type BOOT in a text editor to start a computer inside a font. Calculate, plot curves and boot a second computer inside the first."
+      content="Type BOOT in a text editor to start a computer inside a font. The font reads its own instructions to start a second computer inside the first."
     />
     <link rel="icon" href="web/mark.svg" />
-    <link rel="preload" as="font" href="FontComputer.ttf" type="font/ttf" crossorigin />
-    <link rel="stylesheet" href="web/style.css" />
+    <link rel="preload" as="font" href="FontComputer.ttf?f5599ee2" type="font/ttf" crossorigin />
+    <link rel="stylesheet" href="web/style.css?f5599ee2" />
     <script src="web/font-line.js" defer></script>
-    <script src="web/desk.js" defer></script>
+    <script src="web/lookup.js?f5599ee2" defer></script>
+    <script src="web/desk.js?f5599ee2" defer></script>
   </head>
   <body>
     <svg hidden aria-hidden="true" style="display: none" xmlns="http://www.w3.org/2000/svg">
@@ -85,9 +86,10 @@
             <button data-act="save">Save Text</button>
             <hr />
             <button data-act="font">Add a Font…</button>
-            <a href="FontComputer.ttf" download>Download FontComputer.ttf</a>
+            <a href="FontComputer.ttf?f5599ee2" download>Download FontComputer.ttf</a>
             <hr />
             <button data-act="defaults">Reset Example</button>
+            <button data-act="lookup">Change Two Bytes…</button>
             <button data-act="help">Help</button>
             <a href="https://github.com/nken-eccs/FontComputer" target="_blank" rel="noopener">
               View on GitHub ↗
@@ -107,13 +109,14 @@
           </div>
         </details>
         <button class="wide" data-act="help">Help</button>
+        <button class="wide experiment" data-act="lookup">Change Two Bytes</button>
       </nav>
       <div class="right">
         <button data-act="movie" class="play">
           <svg><use href="#play" /></svg>
           Watch Demo
         </button>
-        <a class="download" href="FontComputer.ttf" download aria-label="Download Font">
+        <a class="download" href="FontComputer.ttf?f5599ee2" download aria-label="Download Font">
           <svg><use href="#save" /></svg>
           <span>Download Font</span>
         </a>
@@ -251,6 +254,25 @@
         <a href="media/FontComputer.mp4" download>Download Video</a>
       </div>
     </dialog>
+    <dialog id="lookup" aria-labelledby="lookup-title">
+      <div class="titlebar">
+        <button class="box close" data-act="dismiss" aria-label="Close experiment"></button>
+        <div class="stripes"></div>
+        <h2 id="lookup-title">Change Two Bytes</h2>
+        <div class="stripes"></div>
+      </div>
+      <section class="proof">
+        <code id="lookup-text">BOOTPLOT SIN(X);@F:BOOT3+4=</code>
+        <canvas id="lookup-preview" role="img" aria-label="One line set in the selected copy of FontComputer" hidden></canvas>
+        <div class="switch">
+          <span>LookupList[1315]</span>
+          <div id="lookup-options" role="group" aria-label="Byte offset"></div>
+        </div>
+        <p id="lookup-status" role="status"></p>
+        <p>These two copies of FontComputer differ in one offset. It tells the inner computer
+          where to find its first instruction. <a href="https://github.com/nken-eccs/FontComputer#how-it-works" target="_blank" rel="noopener">How it works ↗</a></p>
+      </section>
+    </dialog>
     <dialog id="help" aria-labelledby="help-title">
       <div class="titlebar">
         <button class="box close" data-act="dismiss" aria-label="Close help"></button>
@@ -277,6 +299,12 @@
             second window.
           </li>
         </ul>
+        <h3>Let the font read itself</h3>
+        <p>
+          Both computers share a control program. The inner one reads the font’s own lookup
+          list to find its instructions. <button class="inline" data-act="lookup">Change two bytes</button>
+          to send it to a different starting point.
+        </p>
         <h3>Start from scratch</h3>
         <p>
           Choose <strong>File → New</strong> and type <code>BOOT</code>. Continue on the same line

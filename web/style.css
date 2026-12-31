@@ -1,6 +1,6 @@
 @font-face {
   font-family: FontComputer;
-  src: url(../FontComputer.ttf) format('truetype');
+  src: url(../FontComputer.ttf?f5599ee2) format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -871,5 +871,65 @@ code {
   }
   header .play {
     padding: 0 4px;
+  }
+}
+
+.inline {
+  color: var(--blue);
+  text-decoration: underline;
+  font-weight: 600;
+}
+#lookup {
+  width: min(93vw, 560px);
+}
+.proof {
+  padding: 20px;
+  text-align: center;
+}
+.proof code {
+  display: block;
+  font: 600 clamp(13px, 3.7vw, 18px) var(--mono);
+  padding: 6px 0;
+  user-select: text;
+}
+.proof canvas {
+  display: block;
+  width: min(100%, 51dvh, 450px);
+  margin: 8px auto;
+}
+.proof p {
+  font-size: .93rem;
+  margin: 8px auto 0;
+  max-width: 48ch;
+}
+#lookup-status {
+  font-weight: 600;
+}
+.switch,
+#lookup-options {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.switch {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font: 600 1rem var(--mono);
+  margin: 14px auto;
+}
+#lookup-options button {
+  padding: 6px 16px;
+  border: 2px solid var(--ink);
+}
+#lookup-options button + button {
+  border-left: 0;
+}
+#lookup-options button[aria-pressed=true] {
+  background: var(--ink);
+  color: white;
+}
+@media (max-width: 900px) {
+  header .experiment {
+    display: none;
   }
 }

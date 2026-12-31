@@ -215,28 +215,25 @@ class FontComputer(unittest.TestCase):
         self.assertEqual(result, both("409+1", "410"))
 
     def test_inner_branch(self):
-        """Redirect the inner reader past calculation and decimal formatting."""
-        expr = "12*34+1="
+        """Start only the inner PC at the literal-text instruction."""
+        expr = "3+4="
         text = f"BOOT{expr};@F:BOOT{expr}"
-        left = calculator(LEFT, expr, "409", "408+1")
-        right = calculator(INNER, expr, "409", "408+1")
-        self.assertEqual(self.font.shape(text), left + right)
+        left = calculator(LEFT, expr, "7")
+        self.assertEqual(self.font.shape(text), left + calculator(INNER, expr, "7"))
 
-        # The inner reader indexes a MultipleSubst table by action and PC.
-        # Its fourth output glyph points to the next instruction.
-        order = self.program.program_order
-        table = self.gsub + self.program.pos["sequence address", 0]
-
-        def continuation(pc):
-            index = order.index("parse") * len(order) + order.index(pc)
-            relative = struct.unpack_from(">H", self.data, table + 6 + 2 * index)[0]
-            return table + relative + 8
-
-        # At parse, fetch the continuation of decimal instead of its own.
-        target = struct.unpack_from(">H", self.data, continuation("decimal"))[0]
-        result = self.shape_with_edit(text, continuation("parse"), target)
+        # The input ending in '=' selects a trailer containing the inner PC.
+        t = self.gsub + self.program.pos["trailer", 0]
+        row = ord("=") - 32 + 3
+        relative = struct.unpack_from(">H", self.data, t + 6 + 2 * row)[0]
+        last = t + relative + 6
+        self.assertEqual(struct.unpack_from(">H", self.data, last)[0], 5350)
+        result = self.shape_with_edit(text, last, 5351)
         self.assertEqual(result[: len(left)], left)
-        self.assert_blank(result[len(left) :], INNER, expr)
+        literal = [screen_glyphs.edit(2, c) for c in "BOOT" + expr]
+        self.assertEqual(
+            result[len(left) :],
+            [screen_glyphs.EDITOR + 5, *literal, screen_glyphs.E_CARET + len(literal)],
+        )
 
 
 if __name__ == "__main__":

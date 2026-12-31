@@ -12,7 +12,7 @@ import glyphs
 import machine
 import plot as numbers
 from arithmetic import calculator
-from boot import CPU, RAM
+from boot import CPU, RAM, RESERVED
 from machine import Code, run
 from tables import Linker, ctx, multiple, rev, single
 
@@ -76,7 +76,7 @@ def menu(linker):
             for n in range(43, 3, -1)
         ],
     )
-    linker.core("physical Main", 0)
+    linker.core("physical Main", RESERVED)
     # Unselected faces must show the literal letters BOOT.
     src = [*glyphs.ascii_gids, 3001]
     styles = range(glyphs.EDITOR, glyphs.EDITOR + 3)
@@ -149,7 +149,7 @@ def assemble():
         [rev([], {3001: 5280}, [glyphs.ascii_gids] * n + [both]) for n in range(36)],
     )
     op("standalone", 8, [rev([], {3001: 5281, 3002: 5282}, [glyphs.ascii_gids])])
-    pair = (3, 4, 1, 100, 101, 101, 102, 3, 1, 101, 101, 102, 100, 101, 101)
+    pair = (3, 4, 1, 100, 101, 101, 102, 3, RESERVED + 1, 101, 101, 102, 100, 101, 101)
     linker.lig(
         "bind host",
         {(100, 101, 101, 5280): 5301, (100, 101, 101, 5281): 5300, pair + (5282,): 5302},
@@ -195,6 +195,11 @@ def assemble():
         multiple({5301: [glyphs.START + 1, *glyphs.spell("BOOT"), glyphs.STOP, machine.HOST]}),
     )
     install(linker)
+    # The independent double/triple BOOT experiment leaves an internal
+    # reference to Read on the tape. Restore the historical display ID
+    # only there, after all program execution has finished.
+    op("local boot ID", 8, rev([3, 102, 101, 101, 100, 1, 4, 3],
+                              {RESERVED + 1: 1}, [[101], [101], [102]]))
     return linker
 
 
