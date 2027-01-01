@@ -36,4 +36,4 @@ cmp FontComputer.ttf rebuilt.ttf
 python tests/replay.py
 ```
 
-[More commands](examples.txt) · [Implementation and tests](tests/README.md) · [Making the film](tools/film/) · [MIT license](LICENSE) © Ken Nakamura
+[More commands](examples.txt) · [Implementation and tests](tests/README.md) · [MIT license](LICENSE) © Ken Nakamura

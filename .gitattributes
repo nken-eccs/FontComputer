@@ -1,3 +1,2 @@
-# The last character of a recorded typing step can be a space.
+# Some test inputs end with a space.
 tests/reference.txt whitespace=-blank-at-eol
-tools/film/timeline.txt whitespace=-blank-at-eol
