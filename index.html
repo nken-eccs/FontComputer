@@ -11,9 +11,9 @@
   <meta property="og:image" content="https://nken-eccs.github.io/FontComputer/media/cover.png?d5c2844e">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="web/mark.svg">
-  <link rel="stylesheet" href="web/style.css?d5c2844e">
+  <link rel="stylesheet" href="web/style.css?proof">
   <script src="web/font.js?d5c2844e" defer></script>
-  <script src="web/editor.js?d5c2844e" defer></script>
+  <script src="web/editor.js?proof" defer></script>
 </head>
 <body>
   <svg hidden xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -86,7 +86,7 @@
       <div class="story">
         <h2>How does a font<br> <em>read itself?</em></h2>
         <p>When a font joins the letters <em>f</em> and <em>i</em> into one shape, your browser follows a substitution rule. FontComputer uses thousands of such rules to turn a line of text into a computer.</p>
-        <p>The first computer reads the very rule that started it. One instruction in that rule calls it again, this time on the second <code>BOOT</code>.</p>
+        <p>The first computer reads its own boot instructions. As you move forward to the second <code>BOOT</code>, the font goes back to the same set of rules.</p>
         <p>Try changing one entry in a temporary copy of the font. The text stays exactly the same.</p>
       </div>
       <div id="proof">
@@ -104,7 +104,7 @@
         <details>
           <summary>Inside the substitution table</summary>
           <p>Both desktops use the same multiplication table. The text shaper applies it directly for the first desktop. For the second, rules in the font follow offsets to the same bytes and read the entry for each operand.</p>
-          <p>The interpreter supports the boot rules and selected arithmetic tables in this font. The text shaper still runs the surrounding rules that parse expressions and assemble the display.</p>
+          <p>The interpreter recognizes a call back to lookup 20, the group of boot rules. This time the font selection and the next four letters match a different rule in that group. The shaper runs the interpreter, parts of the parser, and the final layout directly.</p>
           <p id="word"></p>
         </details>
       </div>

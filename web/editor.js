@@ -18,7 +18,7 @@ const typefaces = {
 };
 const states = {
   original: 'Both calculators show 42. The two screens share a single multiplication table.',
-  call: 'The outer calculator still works. The inner editor now shows the letters because the boot rule no longer calls itself.',
+  call: 'The first calculator keeps its answer. Redirecting one call leaves the second BOOT in the editor.',
   product: 'Both calculators now show 48. One product entry changed in this copy of the font. The input still says 6*7.',
 };
 const url = new URL(location.href);

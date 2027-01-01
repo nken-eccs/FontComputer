@@ -16,7 +16,7 @@ Change `13` to `14`. The smaller computer works through the new calculation whil
 
 ## How the font reads itself
 
-The same OpenType table that lets a font replace two letters with a ligature can also hold a small interpreter. In FontComputer, the interpreter reads the rule that starts the computer. The rule calls itself on the second `BOOT`.
+The same OpenType table that lets a font replace two letters with a ligature can also hold a small interpreter. In FontComputer, the interpreter reads the boot instructions. One of them sends it back to the same group of rules at the second `BOOT`.
 
 ![One pair of bytes tells the first computer which rule to call and supplies the same number to the font’s interpreter.](media/how.svg)
 

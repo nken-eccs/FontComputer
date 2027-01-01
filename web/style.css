@@ -133,11 +133,11 @@ select { appearance: none; font-size: 15px; line-height: 1; padding: 7px 28px 7p
 }
 .source button { padding: 3px; }
 .source button svg { width: 17px; height: 17px; }
-#inside { padding-block: clamp(52px, 8vw, 100px); border-block: 1px solid; }
+#inside { padding-block: clamp(36px, 5svh, 78px); border-block: 1px solid; }
 .story h2 { font-size: clamp(48px, 5.6vw, 70px); margin-bottom: 32px; }
 .story p { margin-top: 1.25em; }
 #proof { text-align: center; }
-#test { width: min(100%, 426px); margin: 16px auto; }
+#test { max-width: min(100%, clamp(320px, 53svh, 462px)); margin: 16px auto; }
 #proof-line { display: block; font-size: clamp(12px, 1.35vw, 16px); }
 #test-error { max-width: 40ch; margin: 12px auto; }
 #local { border: 1px solid; margin: 1em auto; padding: .4em .7em; }
