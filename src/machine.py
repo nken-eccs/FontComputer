@@ -335,12 +335,53 @@ def run(linker, name, code, limit=1):
     )
 
 
+def merge_predicates(linker):
+    """Merge adjacent reverse substitutions with the same context."""
+    from tables import words
+
+    def combine(group):
+        if isinstance(group, bytes):
+            return group
+        (left, right, tail), mapping = group
+        keys = sorted(mapping)
+        first = 10 + 2 * (left + right + len(keys))
+        header = coverage(keys)
+        offsets = []
+        cursor = 0
+        for _ in range(left + right):
+            offsets.append(first + len(header) + 2 * cursor)
+            width = 1 if tail[cursor] == 1 else 3
+            cursor += 2 + width * tail[cursor + 1]
+        rule = w(1, first, left, *offsets[:left], right, *offsets[left:],
+                 len(keys), *(mapping[k] for k in keys))
+        return rule + header + w(*tail)
+
+    for kind, tables in linker.ops.values():
+        if kind != 8 or len(tables) < 2:
+            continue
+        packed = []
+        for table in tables:
+            row = words(table)
+            start = row[1] // 2
+            if row[start:start + 2] != (1, 1):
+                packed.append(table)
+                continue
+            tests = row[2], row[3 + row[2]], row[start + 3:]
+            source, target = row[start + 2], row[start - 1]
+            if packed and isinstance(packed[-1], tuple) and packed[-1][0] == tests:
+                packed[-1][1].setdefault(source, target)
+            else:
+                packed.append((tests, {source: target}))
+        tables[:] = [combine(group) for group in packed]
+
+
 def clock(linker, registers):
     """Thread the instruction store. PC selects a real ContextSubst.
     The next two payload words are the issue port and its continuation.
     A mismatched port stays pending. A loop can reuse its decoded
     action if the match is independent of its counter.
     """
+    merge_predicates(linker)
     registers = sorted(set(registers))
     assert PARK + len(registers) < BUS, len(registers)
     park = {v: PARK + i for i, v in enumerate(registers)}
@@ -445,6 +486,29 @@ def clock(linker, registers):
             assert linker.order[base] == name and linker.ops[name][0] == 8
             linker.order[base] = "directory alias"
             linker.first[name] = index
+    # Schedule a small predicate at each repeated pass. Its single call
+    # shares the same large subtable across all positions in the schedule.
+    from interpreter import FRAME_TAGS
+
+    def gate(source, guards, wrapper=None):
+        wrapper = wrapper or source + " gate"
+        linker.op(wrapper, 5, ctx(guards, [(0, linker.first[source])]), False)
+        for index in linker.roots:
+            if linker.order[index - linker.count] == source:
+                linker.order[index - linker.count] = wrapper
+
+    for source in ("copy/unpack", "duplicate/unpack"):
+        gate(source, [range(BUS, BUS + LIMIT)], source.replace("unpack", "expand"))
+    gate("evaluate/form address", [range(38000, 38049)])
+    gate("duplicate/pair index", [range(9070, 18427), range(18032, 18127)])
+    gate("vm continue", [FRAME_TAGS])
+    gate("vm execute", [FRAME_TAGS, 1])
+    gate("vm retire", [FRAME_TAGS])
+
+    shared = {"copy/pair index", "copy/unpack", "duplicate/pair index", "duplicate/unpack"}
+    for i, name in enumerate(linker.order, linker.count):
+        if name in shared and linker.first[name] != i and i not in scheduled:
+            linker.order[i - linker.count] = "directory alias"
     link_controller(linker, order)
     linker.op("halt", 2, multiple({PC + pc: [], HOST + pc: []}))
 
@@ -597,7 +661,21 @@ def row_step(linker, name, code):
     return visit
 
 
-def packet_step(linker, name, cells, actions, code, indices):
+def select_row(linker, name, width, alternatives):
+    """Use one leading cell to select a substitution for the entire row.
+
+    Each column can be updated independently after the selector is known.
+    A column outside the selected map stays unchanged.
+    """
+    tables = []
+    for label, selector, values in alternatives:
+        target = linker.op(f"{name}/{label}", 1, single(values), False)
+        tables.append(ctx([selector] + [range(65534)] * width,
+                          [(i, target) for i in range(width + 1)]))
+    return [(0, linker.op(name, 5, tables, False))]
+
+
+def packet_step(linker, name, cells, actions, code, indices, *, alternatives=None):
     """Apply the ordered sweeps, then consume/expand the end cells. Child
     calls execute only when the packet matches, on the current tape."""
     r = Region(linker, code, name)
@@ -605,7 +683,13 @@ def packet_step(linker, name, cells, actions, code, indices):
     sequences(r, code)
     index, _load = linker.roots[start:]
     del linker.roots[start:]
-    actions = actions + [(p, index) for p in indices]
+    consume = [(p, index) for p in indices]
+    actions = actions + consume
+    if alternatives is not None:
+        # Share one dispatch across all scheduled copies of this packet.
+        prepare, rules = alternatives(consume)
+        rules.append(ctx(cells, actions))
+        actions = prepare + [(0, r.op("choose sweep", 5, rules, False))]
     r.op("packet", 5, ctx(cells, actions))
     if any(seq for seq, _ in code.emit.values()):
         r.repeat("load sequence 0")

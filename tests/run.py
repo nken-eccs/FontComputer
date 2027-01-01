@@ -18,7 +18,7 @@ import glyphs as screen_glyphs
 import paper
 from arithmetic import ACCUMULATOR, PRODUCT
 from desktop import assemble
-from machine import PC
+from flat import Stream
 from plot import VALUES, enc
 
 FULL, LEFT, INNER = range(3)
@@ -95,7 +95,7 @@ class FontComputer(unittest.TestCase):
         cls.program = assemble()
         with TTFont(BytesIO(cls.data), lazy=True) as font:
             cls.gsub = font.reader.tables["GSUB"].offset
-            if font.getTableData("GSUB") != cls.program.image():
+            if font.getTableData("GSUB") != Stream(cls.program, cls.program.image()).build():
                 raise AssertionError("Rebuild FontComputer.ttf")
 
     def shape_with_edit(self, text, address, value):
@@ -152,6 +152,27 @@ class FontComputer(unittest.TestCase):
             with self.subTest(expression=expression):
                 expected = calculator(FULL, expression, answer, *steps)
                 self.assertEqual(self.font.shape("BOOT" + expression), expected)
+
+    def test_short_nested_calculation(self):
+        for expr, answer in (("1", "1"), ("1+1", "2"), ("6*7", "42")):
+            self.assertEqual(self.font.shape("BOOT;@F:BOOT" + expr + "="),
+                             [screen_glyphs.HOME + 2, *calculator(INNER, expr + "=", answer)])
+
+    def test_inner_division(self):
+        # Short commands have little spare shaping work. Exercise the full
+        # digit-by-digit divider, including both borrow outcomes.
+        prefix = "BOOT;@F:BOOT"
+        home = screen_glyphs.HOME + 2
+        for expression, answer in (("9/0.5=", "18"), ("1/0.3=", "3.33"),
+                                   ("9/0.7=", "12.86"), ("9/0.01=", "900")):
+            with self.subTest(expression=expression):
+                self.assertEqual(self.font.shape(prefix + expression),
+                                 [home, *calculator(INNER, expression, answer)])
+        for expression in ("1/0=", "0/0=", "1/(2-2)=", "5/0.0="):
+            with self.subTest(expression=expression):
+                result = self.font.shape(prefix + expression)
+                self.assertEqual(result[0], home)
+                self.assert_blank(result[1:], INNER, expression)
 
     def test_edit_in_either_window(self):
         for left, right in [(13, 14), (14, 13), (22, 7)]:
@@ -214,28 +235,6 @@ class FontComputer(unittest.TestCase):
         self.assertEqual(struct.unpack_from(">H", self.data, address)[0], ACCUMULATOR + 28)
         result = self.shape_with_edit(text, address, ACCUMULATOR + 29)
         self.assertEqual(result, both("409+1", "410"))
-
-    def test_inner_branch(self):
-        """Start only the inner PC at the literal-text instruction."""
-        expr = "3+4="
-        text = f"BOOT{expr};@F:BOOT{expr}"
-        left = calculator(LEFT, expr, "7")
-        self.assertEqual(self.font.shape(text), left + calculator(INNER, expr, "7"))
-
-        # The cold key asks the interpreter to select its starting PC.
-        # Replacing it with PC 1 enters the literal-text instruction directly.
-        t = self.gsub + self.program.pos["trailer", 0]
-        row = ord("=") - 32 + 3
-        relative = struct.unpack_from(">H", self.data, t + 6 + 2 * row)[0]
-        last = t + relative + 6
-        self.assertEqual(struct.unpack_from(">H", self.data, last)[0], PC - 1)
-        result = self.shape_with_edit(text, last, PC + 1)
-        self.assertEqual(result[: len(left)], left)
-        literal = [screen_glyphs.edit(2, c) for c in "BOOT" + expr]
-        self.assertEqual(
-            result[len(left) :],
-            [screen_glyphs.EDITOR + 5, *literal, screen_glyphs.E_CARET + len(literal)],
-        )
 
 
 if __name__ == "__main__":

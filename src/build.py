@@ -5,12 +5,16 @@ from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import newTable
+from fontTools.ttLib.tables.ttProgram import Program
 from fontTools.ttLib.scaleUpem import scale_upem
 from fontTools.ttLib.tables.DefaultTable import DefaultTable
 
 from desktop import assemble
 from display import add_cursor_positioning, draw_glyphs
 from glyphs import letter
+from flat import Stream
+from vector import classification
 
 
 def share_outlines(font):
@@ -46,6 +50,10 @@ def write_font(path: Path, raw: bytes) -> None:
     title = "FontComputer"
     cmap = {i: letter(chr(i)) for i in range(32, 127)}
     glyph_count = 65534
+    # Greek capital omega enters the separate diagnostic feature.
+    # Private-use scalars carry 16-bit operands in the same shaping run.
+    cmap[0x03A9] = 45999
+    cmap.update((0xF0000 + i, i) for i in range(glyph_count))
     builder = FontBuilder(128, isTTF=True)
     names = [".notdef"] + ["g" + str(i) for i in range(1, glyph_count)]
     builder.setupGlyphOrder(names)
@@ -82,9 +90,24 @@ def write_font(path: Path, raw: bytes) -> None:
 
     scale_upem(builder.font, 512)
     share_outlines(builder.font)
+
+    # Keep the pixel artwork on its designed grid. This also avoids the
+    # expensive initial auto-hinting pass over this unusually large font.
+    prep = newTable("prep")
+    prep.program = Program()
+    prep.program.fromAssembly([
+        "PUSHW[ ] 0", "SCANCTRL[ ]",  # Disable dropout control.
+        "PUSHB[ ] 1 1", "INSTCTRL[ ]",  # Inhibit grid-fitting.
+    ])
+    builder.font["prep"] = prep
+    builder.font["maxp"].maxStackElements = 2
+
     gsub = DefaultTable("GSUB")
     gsub.data = raw
     builder.font["GSUB"] = gsub
+    gdef = DefaultTable("GDEF")
+    gdef.data = classification()
+    builder.font["GDEF"] = gdef
     # A fixed timestamp keeps independent builds byte-for-byte comparable.
     builder.font.recalcTimestamp = False
     builder.font["head"].created = builder.font["head"].modified = 3881433600
@@ -100,21 +123,13 @@ def main() -> None:
         default=Path(__file__).resolve().parents[1] / "FontComputer.ttf",
         help="Output path (defaults to FontComputer.ttf in the repository root)",
     )
-    import native
-    parser.add_argument(
-        "--pages", default=native.PAGES, type=int,
-        help="Number of 64 KiB pages. The compiler checks if the image fits.",
-    )
-    args = parser.parse_args()
-    if not 4 <= args.pages <= 256:
-        parser.error("The page register has eight bits. Four pages are reserved.")
-    native.PAGES = args.pages
-    output = args.output
+    output = parser.parse_args().output
     program = assemble()
-    gsub = program.image()
+    stream = Stream(program, program.image())
+    gsub = stream.build()
     write_font(output, gsub)
     print(f"{output.name}  {output.stat().st_size:,} bytes")
-    print(f"GSUB  {len(gsub):,} bytes  {program.count + len(program.order):,} lookups")
+    print(f"GSUB  {len(gsub):,} bytes  {stream.read(0):,} lookups, {len(stream.roots):,} DFLT stages")
 
 
 if __name__ == "__main__":

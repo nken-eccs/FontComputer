@@ -6,7 +6,7 @@ back into the same format so that the next operation can read it.
 
 from decimal import Decimal
 
-from machine import BUS, Code, bundle, packet_step, row_step, run, scan
+from machine import BUS, Code, bundle, packet_step, row_step, run, scan, select_row
 
 FRACTION_PLACES = 4
 PLACES = 6 + FRACTION_PLACES
@@ -267,7 +267,8 @@ def setup(linker):
         for r in range(d):
             for n in digits:
                 q, t = divmod(r * 10 + n, d)
-                key = 13400 + (rem + r - 13300) * 10 + n
+                # Pack the remainder and quotient, independently of the input.
+                key = 13400 + (rem + t - 13300) * 10 + q
                 code.key((rem + r, DIGIT + n), code.put(key, [DIGIT + q, rem + t]))
     run(linker, "short column", code)
 
@@ -314,6 +315,11 @@ def setup(linker):
 
     code = Code()
     code.label("accumulator")
+    # No quotient exists when all divisor digits are zero. Mark the
+    # expression before allocating a quotient register. The ordinary
+    # error path discards its unfinished digits at the end of the line.
+    code.guard([], {REMAINDER: error},
+               [[REMAINDER]] * (PLACES - 1) + [span(OPERATION + 6, 2)])
     for s in range(2):
         code.guard(
             [],
@@ -442,6 +448,31 @@ def product(linker):
     for x in digits:
         code.put(FACTOR + x, [])
     positions = range(2 * PLACES)
+
+    def zero_rows(consume):
+        from tables import ctx, multiple, single
+
+        # Horner's update A <- 10 A + x D needs no carry sweep when
+        # A and x are zero. Inspect only the units of each (D, A) pair.
+        width = len(positions)
+        empty = range(ACCUMULATOR, ACCUMULATOR + 100, 10)
+        skip = ctx([empty] * width + [FACTOR], consume)
+
+        # With only zero fractional digits left, D is dead. Shifting
+        # whole pairs gives the desired A digits. Require a delimiter
+        # after the zeroes so an internal run cannot discard D early.
+        n = FRACTION_PLACES
+        cells = span(ACCUMULATOR, 100)
+        drop = linker.op("multiply/trim", 2, multiple({g: [] for g in cells}), False)
+        pad = linker.op("multiply/pad", 1, single({FACTOR: ACCUMULATOR}), False)
+        # Test the ending from the first factor. Padding its last cell
+        # marks a complete suffix without a 25-position context.
+        mark = ctx([FACTOR] * n + [range(FACTOR)], [(n - 1, pad)])
+        tail = linker.op("multiply/end", 5, mark, False)
+        row = [cells] * width + [FACTOR] * (n - 1) + [ACCUMULATOR]
+        shift = [(width + i, pad) for i in range(n - 1)] + [(0, drop)] * n
+        return [(width, tail)], [ctx(row, shift), skip]
+
     packet_step(
         linker,
         "multiply",
@@ -449,6 +480,7 @@ def product(linker):
         broadcast(positions) + carry(positions),
         code,
         [2 * PLACES],
+        alternatives=zero_rows,
     )
     code = Code()
     code.label("align fixed point")
@@ -505,21 +537,16 @@ def division(linker):
 
         scan(code, range(k + 1), span(REMAINDER, 100), test, header)
         trials.append(row_step(linker, "trial " + str(k), code))
-    code = Code()
-    code.label("commit remainder")
-    for i in range(PLACES + 1):
-        code.guard(
-            [span(TRIAL, 1000)] * i + [span(LOSE)],
-            {TRIAL + j: REMAINDER + j // 10 for j in range(1000)},
-            [],
-        )
-    code.change(
-        {
-            **{TRIAL + j: REMAINDER + j // 100 * 10 + j % 10 for j in range(1000)},
-            **{LOSE + j: QUOTIENT + j for j in digits},
-        }
-    )
-    commit = row_step(linker, "commit remainder", code)
+    # The trial has already propagated the borrow. Its leading glyph
+    # chooses between the old and new remainder for all columns at once.
+    # A trial cell packs the divisor, previous digit and tentative digit.
+    undo = {TRIAL + j: REMAINDER + j // 10 for j in range(1000)}
+    undo.update({LOSE + j: QUOTIENT + j for j in digits})
+    keep = {TRIAL + j: REMAINDER + j // 100 * 10 + j % 10 for j in range(1000)}
+    commit = select_row(linker, "commit remainder", PLACES + 1, [
+        ("restore", span(LOSE), undo),
+        ("accept", span(QUOTIENT), keep),
+    ])
 
     code = Code()
     code.label("quotient digit")
@@ -530,7 +557,15 @@ def division(linker):
     positions = range(PLACES + 2)
     actions = bring(range(1, PLACES + 2))
     for trial in trials:
-        actions += trial(positions) + commit(positions)
+        actions += trial(positions) + commit
+    def zero_column(consume):
+        from tables import ctx
+
+        # Bringing a zero into a zero remainder leaves the remainder
+        # unchanged and emits a zero quotient digit.
+        empty = range(REMAINDER, REMAINDER + 100, 10)
+        return [], [ctx([QUOTIENT] + [empty] * (PLACES + 1) + [NEXT_DIGIT], consume)]
+
     packet_step(
         linker,
         "divide",
@@ -538,11 +573,11 @@ def division(linker):
         actions,
         code,
         [PLACES + 2, 0],
+        alternatives=zero_column,
     )
     code = Code()
     code.label("discard remainder")
-    # A zero divisor succeeds at all four trials and produces an invalid
-    # high quotient, so it cannot become a printable number.
+    # A printable quotient must have zeroes in all excess high positions.
     for i in range(2):
         code.key([DIV_SIGN + i] + [RESULT] * FRACTION_PLACES, SIGN + i)
     for x in range(100):
@@ -552,6 +587,9 @@ def division(linker):
 
     code = Code()
     code.label("restore quotient")
+    # A rejected division still has unconsumed dividend digits. Invalidate
+    # them now so a later arithmetic round cannot append fractional places.
+    code.change({NEXT_DIGIT + x: error for x in digits})
     code.change({RESULT + i: DIGIT + i for i in digits})
     run(linker, "restore quotient", code)
 

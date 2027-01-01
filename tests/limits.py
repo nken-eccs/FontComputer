@@ -1,45 +1,64 @@
-"""Measure the limits of the controller with real shape calls."""
+"""Probe demanding combinations separately from the ordinary input suite.
+
+For each real selector, print whether a single unobserved call returned
+the reference glyphs. Do not retry, append spaces or trim expressions.
+"""
+from argparse import ArgumentParser
+from ctypes.util import find_library
+from contextlib import ExitStack
 from pathlib import Path
-import context
-import formats
-from shaper import EDIT, SUM, Layout, sample, write
+
+from crosscheck import Library
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def first_record(data):
-    # Exit immediately after rewriting the second input. Both machines
-    # must leave the same evidence on the tape, with no further countdown.
-    for fmt in (1, 3):
-        test = context.repack(data, context=fmt, counter=8626, first_index=True,
-                              continuation=5511)
-        layout = Layout(test)
-        table, = layout.subtables(context.REMAP, 1)
-        for value in (8626, 8611):
-            write(test, table + 6, value)
-            result = sample(test, [EDIT])[0][EDIT]
-            remaining = [v for v in result if v in context.COUNTERS]
-            assert remaining == [value, value]
-            print("Context format", fmt, "first record at index 1 leaves", remaining)
+def documents():
+    for op in "+*":
+        for n in (6, 7, 8, 10):
+            yield "", "PLOT " + op.join(["X"] * n)
+    for expr in (
+        "SIN(X*X)+COS(X*X)", "SIN(X)*COS(X)", "SIN(3X)*COS(4X)+SIN(2X)",
+        "SIN(3X+2)/COS(2X-1)", "(X+1)*(X+2)*(X+3)", "SQRT(4-X*X)",
+        "SIN(COS(SIN(COS(X))))", "X*X*X-3*X+1", "SIN(X)/X", "X^3-3X",
+        "(X+1)^2+(X-1)^2", "EXP(-X*X)", "1/(1+X*X)", "ABS(SIN(3X))",
+        "EXP(-X*X)*SIN(12X)", "SIN(X)+SIN(2X)+SIN(3X)+SIN(4X)",
+    ):
+        yield "", "PLOT " + expr
+        yield "PLOT " + expr, "PLOT " + expr
+    for n in (2, 3, 4, 5):
+        expr = "+".join(["37/13"] * n) + "="
+        yield expr, expr
 
 
-def sequences(data):
-    # Check every count through three chunks of 52 words, on two actual documents.
-    # A mere length check would miss a repeated or reversed output.
-    cases = (SUM, EDIT)
-    baseline = sample(data, cases)[0]
-    for count in range(2, 157):
-        tail = tuple(range(20000, 20000 + count - 2))
-        test = formats.repack(data, tail=tail)
-        result = sample(test, cases)[0]
-        for text in cases:
-            expected = tuple(v for gid in baseline[text] for v in
-                             ((gid, *tail) if gid in (5020, 5021, 5022) else (gid,)))
-            assert len(expected) == len(baseline[text]) + 2 * len(tail)
-            assert result[text] == expected, (text, count)
-    print("Output counts 2 to 156 in order on both inputs. 310 matches.")
+def main():
+    p = ArgumentParser(description=__doc__)
+    p.add_argument("font", type=Path, nargs="?", default=ROOT / "FontComputer.ttf")
+    p.add_argument("--other", help="Second shared library (defaults to Pillow on Linux)")
+    args = p.parse_args()
+    if not args.other:
+        from PIL import _imagingft
+        args.other = _imagingft.__file__
+    a, b = Library(find_library("harfbuzz")), Library(args.other)
+    data = args.font.read_bytes()
+    print("Comparing", b.version, "to", a.version, "on the same font")
+    print("OK = matching glyphs. FAIL = unsuccessful buffer. DIFF = different glyphs.")
+    print("F    FontComputer    outer | inner")
+    with ExitStack() as stack:
+        ref, test = a.load(data, stack), b.load(data, stack)
+        successes = [0, 0]
+        for n, (left, right) in enumerate(documents(), 1):
+            results = []
+            for i, selector in enumerate(("F", "FontComputer")):
+                line = f"BOOT{left};@{selector}:BOOT{right}"
+                expected = ref(line)
+                assert expected is not None
+                value = test(line)
+                successes[i] += value == expected
+                results.append("OK" if value == expected else "FAIL" if value is None else "DIFF")
+            print(f"{results[0]:4} {results[1]:15} {left} | {right}")
+        print(f"Matches for F {successes[0]}/{n}, FontComputer {successes[1]}/{n}")
 
 
 if __name__ == "__main__":
-    data = Path("FontComputer.ttf").read_bytes()
-    first_record(data)
-    sequences(data)
-
+    main()

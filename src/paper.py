@@ -24,6 +24,7 @@ from arithmetic import (
     times,
 )
 from machine import BUS, Code, packet_step, row_step, run
+from tables import ctx
 
 COLD, BLANK, HEAD, TAIL, SKIP, VALID = range(14200, 14206)
 HOT, SHOT = 14280, 14284
@@ -131,6 +132,14 @@ def capture(linker):
         end,
         [0],
     )
+    # All lookup and load operations are identities on SPACE. Test the
+    # suffix before skipping it and keep the head action in both cases.
+    # The full packet still handles any longer or noncontiguous run.
+    prefix = 16
+    mask = [HEAD] + [[SPACE, VALID]] * prefix + [SPACE] * (capacity - prefix)
+    consume = [(0, linker.first["paper scan/sequence index 0"])]
+    short = ctx(mask, fetch(range(1, prefix + 1)) + consume)
+    linker.ops["paper scan/packet"][1].insert(0, short)
     code.put(SPACE, [])
     run(linker, "paper copy", code)
 

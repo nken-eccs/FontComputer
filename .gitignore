@@ -3,3 +3,9 @@ __pycache__/
 *.py[cod]
 .ruff_cache/
 .DS_Store
+/FontComputer.ttf
+/rebuilt.ttf
+/tools/film/recording/
+/tools/film/*.png
+/tools/film/*.gif
+/tools/film/*.mp4

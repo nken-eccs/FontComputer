@@ -1,123 +1,75 @@
-"""Derive the browser experiments from the current font and check both screens."""
+"""Check the public gzip and run the website's actual edits in Node.
 
+Use Node.js 20+ and Python with fontTools and system HarfBuzz. Pass
+--pillow to repeat with the HarfBuzz symbols in Pillow's Linux wheel.
+This checks font data and output glyphs, independently of the browser UI.
+"""
+from argparse import ArgumentParser
+from contextlib import ExitStack
+from ctypes.util import find_library
 from hashlib import sha256
-import json
-from math import sin
 from pathlib import Path
-import sys
+import gzip
+import subprocess
 
-from readers import reset
-from run import INNER, LEFT, assemble, calculator, graph, quantize, screen_glyphs as glyphs
-from machine import HOST, PC
-from prefix import checksums
-from shaper import Layout, SUM, sample, write
-from native import ADVANCE
-from interpreter import BANK
+from fontTools.ttLib.sfnt import calcChecksum
 
+from crosscheck import Library
+from shared_calculator import output
+from glyphs import EDITOR, E_CARET, edit
 
-def verify(data, fixture):
-    """Replay the browser's writes and check every glyph on both screens."""
-    cmd = "BOOTPLOT SIN(X);@F:BOOT3+4="
-    full = cmd.replace("@F:", "@FontComputer:")
-    lines = [cmd, cmd.replace(" ", ""), full, full.replace(" ", "")]
-    left = graph(LEFT, "SIN(X)", lambda x: quantize(sin(x)))
-    text = [glyphs.edit(2, c) for c in "BOOT3+4="]
-    literal = [glyphs.EDITOR + 5, *text, glyphs.E_CARET + len(text)]
-    answer = calculator(INNER, "3+4=", "7")
-    assert sample(data, lines)[0] == dict.fromkeys(lines, tuple(left + answer))
-    for name, outputs in (("lookup", (answer, literal)), ("reader", (literal, answer))):
-        test = fixture[name]
-        for value, right in zip(test["values"], outputs, strict=True):
-            trial = bytearray(data)
-            write(trial, test["position"], value)
-            assert (trial == data) == (right == answer)
-            result = sample(trial, lines)[0]
-            assert result == dict.fromkeys(lines, tuple(left + right)), (name, value)
-            print(name, value, "matched all glyphs in all four spellings.")
-
-    # Reproduce the relocation experiment with both spellings of the selector.
-    test = fixture["dispatch"]
-    start, dest = test["positions"]
-    size = test["length"]
-    moved = bytearray(data)
-    assert not any(moved[dest:dest + size])
-    moved[dest:dest + size] = data[start:start + size]
-    write(moved, test["entry"], test["offsets"][1])
-    edited = moved.copy()
-    write(edited, dest + test["field"], test["values"][1])
-    restored = edited.copy()
-    write(restored, test["entry"], test["offsets"][0])
-    variants = (data, moved, edited, restored)
-
-    lines = [SUM, SUM.replace("@F:", "@FontComputer:")]
-    left = calculator(LEFT, "3+4=", "7")
-    for i, variant in enumerate(variants):
-        if i:
-            checksums(variant)
-        right = literal if i == 2 else answer
-        assert sample(variant, lines)[0] == dict.fromkeys(lines, tuple(left + right))
-    print("All four dispatch states matched every glyph in both spellings.")
+ROOT = Path(__file__).resolve().parents[1]
+DIGEST = "d5c2844e26c6175eb42e629d0cab22c47d2f938882dd8f2d931900a53a3f310e"
+LINE = "BOOT6*7=;@FontComputer:BOOT6*7="
+NODE = """
+const app = require('./web/font.js');
+const fs = require('node:fs');
+const bytes = fs.readFileSync('FontComputer.ttf.gz');
+const compressed = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
+async function check() {
+  const original = await app.decode(compressed);
+  const raw = await app.decode(original);
+  const mode = process.argv[1];
+  const data = mode === 'original' ? raw : app.experiment(raw, mode).buffer;
+  process.stdout.write(Buffer.from(data));
+}
+check().catch(e => { console.error(e); process.exitCode = 1; });
+"""
 
 
-def decoder(t, index):
-    """Find the start key in the decoder's output for the first program counter."""
-    header = t.header(index)
-    body, = t.subtables(index, 2)
-    coverage = body + t.word(body + 2)
-    assert t.word(header) == 2 and t.word(body) == 1
-    assert (t.word(coverage), t.word(coverage + 2)) == (2, 1)
-    assert t.word(coverage + 4) <= PC <= t.word(coverage + 6)
-    row = PC - t.word(coverage + 4) + t.word(coverage + 8)
-    sequence = body + t.word(body + 6 + 2 * row)
-    assert t.word(sequence) == 2 and t.word(sequence + 4) == HOST
-    return {
-        "lookup": index,
-        "entry": t.entry(index),
-        "positions": [header, t.list + 21000],
-        "offsets": [header - t.list, 21000],
-        "length": coverage + 10 - header,
-        "field": sequence + 4 - header,
-        "values": [HOST, HOST + 1],
+def check(pillow):
+    subprocess.run(["node", "--check", "web/editor.js"], check=True, cwd=ROOT)
+    original = gzip.decompress((ROOT / "FontComputer.ttf.gz").read_bytes())
+    assert sha256(original).hexdigest() == DIGEST
+    engines = [Library(find_library("harfbuzz"))]
+    if pillow:
+        from PIL import _imagingft
+        engines.append(Library(_imagingft.__file__))
+    normal = output("6*7", "42", "6*7", "42")
+    literal = (EDITOR + 5, *(edit(2, c) for c in "BOOT6*7="), E_CARET + 8)
+    states = {
+        "original": normal,
+        "call": normal[:9] + literal,
+        "product": output("6*7", "48", "6*7", "48"),
     }
-
-
-def fixture(data):
-    program = assemble()
-    t = Layout(data)
-    image = program.image()
-    assert image == data[t.list - 10:t.list - 10 + len(image)]
-
-    address, pointer = reset(data, program)
-    offsets = [t.word(t.entry(program.first[f"vm plus {i}"])) for i in (1, 2)]
-    assert t.word(t.entry(ADVANCE)) == offsets[0]
-    reader = program.first[f"memory {t.word(pointer) - BANK}"]
-    body, = t.subtables(reader, 1)
-    cov = body + t.word(body + 2)
-    assert (t.word(cov), t.word(cov + 2)) == (2, 1)
-    first = t.word(cov + 4) + (cov - body - 6) // 2
-    assert t.word(address) == first + 1
-    return {
-        "sha256": sha256(data).hexdigest(),
-        "dispatch": decoder(t, program.first["vm start"]),
-        "lookup": {
-            "lookup": ADVANCE,
-            "position": t.entry(ADVANCE),
-            "values": offsets,
-        },
-        "reader": {
-            "lookup": reader,
-            "position": address,
-            "values": [first, first + 1],
-        },
-    }
+    for mode, expected in states.items():
+        data = subprocess.check_output(["node", "-e", NODE, mode], cwd=ROOT)
+        assert (data == original) == (mode == "original")
+        assert len(data) == len(original) and calcChecksum(data) == 0xB1B0AFBA
+        for engine in engines:
+            with ExitStack() as stack:
+                shape = engine.load(data, stack)
+                assert shape(LINE) == expected
+                if mode == "original":
+                    assert shape("BOO") == (100, 101, 101)
+                    assert shape("BOOT") == (100, 101, 101, 3001)
+                    assert shape("BOOT;@FontComputer:BOOT") == (5002, 5004)
+                if mode == "product":
+                    assert shape(LINE.replace("6*7", "7*6")) == output("7*6", "42", "7*6", "42")
+            print(f"HarfBuzz {engine.version}  {mode}  {len(expected)} glyphs matched")
 
 
 if __name__ == "__main__":
-    path = Path("web/lookup.json")
-    font = Path("FontComputer.ttf").read_bytes()
-    patch = fixture(font)
-    verify(font, patch)
-    if sys.argv[1:] == ["--write"]:
-        path.write_text(json.dumps(patch, indent=2) + "\n")
-    assert json.loads(path.read_text()) == patch
-    print("The browser experiments match the current font.")
+    args = ArgumentParser(description=__doc__)
+    args.add_argument("--pillow", action="store_true")
+    check(args.parse_args().pillow)

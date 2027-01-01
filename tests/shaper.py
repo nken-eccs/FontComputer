@@ -140,5 +140,3 @@ CASES = (
     "BOOT12*34+=", "BOOT1/(2-2)=", "BOOT999999+1=", "BOOTPLOT COS(X)",
     "BOOTPLOT 1/X", "BOOT1+2+3+4+5+6+7=",
 )
-
-

@@ -185,9 +185,12 @@ class Linker:
         assert feature + len(f) <= ALIAS
         lead = w(1, 0, self.ll + script, self.ll + feature, self.ll)
         n = self.count + len(self.order)
-        hsize = 2 + 2 * n
+        hsize = hsize0 = 2 + 2 * n
 
         heads, layer = link_control(self, *self.control, hsize)
+        from contexts import layout, TEST, HEAD
+        packed, shared = layout(self, self.vectors)
+        heads.update(packed)
         native = set(heads)
         hsize += len(layer)
 
@@ -224,28 +227,53 @@ class Linker:
             offsets = unpack_from(f">{count}H", boot, at + 6)
             add(index, kind, [at + x for x in offsets])
 
+        # Fold identical non-VM arrays before assigning header addresses.
+        # Keep individual headers for all code visible to the call decoder.
+        identical, reused = {}, {}
         for key, (kind, tabs) in self.ops.items():
-            if key not in heads:
-                add(key, kind, [(key, j) for j in range(len(tabs))])
-        # Short offset lists first keep long fan-outs near the end, close
-        # to the last extension record. Each header has a 16-bit reach.
+            if key in heads:
+                continue
+            if (kind in (1, 2) and not key.startswith("vm ") and key not in self.refs
+                    and key not in self.calls.programs
+                    and not any((key, j) in self.wrap for j in range(len(tabs)))):
+                owner = identical.setdefault((kind, tuple(tabs)), key)
+                if owner != key:
+                    reused[key] = owner
+                    continue
+            add(key, kind, [(key, j) for j in range(len(tabs))])
+
+        # Place the longest fan-outs close to the final extension records.
+        # The gaps are between the prefix, controller, probe and feature data.
         packets.sort(key=lambda packet: len(packet[2]))
+        holes = [[hsize0, 14336], [14350, 15104], [19440, 20000],
+                 [21600, 22000], [22016, script - 18], [feature + len(f), ALIAS]]
         for key, _, targets in packets:
-            heads[key] = hsize
-            hsize += 6 + 2 * len(targets)
+            size = 6 + 2 * len(targets)
+            space = next((r for r in holes if r[1] - r[0] >= size), None)
+            if space:
+                heads[key] = space[0]
+                space[0] += size
+            else:
+                heads[key] = hsize
+                hsize += size
+        for key, owner in reused.items():
+            heads[key] = heads[owner]
         for key, index in self.cpu_refs.items():
             heads[key] = heads[index]
-        assert hsize <= heads[direct], (hsize, n, len(self.ops))
+        assert hsize <= HEAD, (hsize, n, len(self.ops))
         body_base = 3 * page - self.cpu.bank_split
         assert 2 * page <= body_base and body_base + len(boot) <= 4 * page - 24
         # Place complete desktop subtables inside word-readable banks.
         # The first four banks hold the native controller, extension
         # records and the standalone BOOT machine. Pack largest blocks first.
-        blocks = []
+        bundles, offsets = self.calls.clusters(self)
+        blocks = [(key, j, block, 0) for (key, j), block in bundles.items()]
         for key, (_, tabs) in self.ops.items():
             if key in self.refs or key in native:
                 continue
             for j, tab in enumerate(tabs):
+                if (key, j) in offsets:
+                    continue
                 assert tab and len(tab) < 65536
                 prefix, suffix = self.wrap.get((key, j), (b"", b""))
                 block = prefix + tab + suffix
@@ -253,7 +281,7 @@ class Linker:
                 blocks.append((key, j, block, len(prefix)))
         high = [0] * PAGES
         contents = {}
-        for key, j, block, lead_in in sorted(blocks, key=lambda item:-len(item[2])):
+        for key, j, block, lead_in in sorted(blocks, key=lambda item: -len(item[2])):
             for i in range(4, PAGES):
                 if high[i] + len(block) > page - 24:
                     continue
@@ -264,6 +292,8 @@ class Linker:
                 break
             else:
                 raise ValueError("Increase the configured capacity for code pages.")
+        for term, (key, start) in offsets.items():
+            self.pos[term] = self.pos[key] + start
         for key, ref in self.refs.items():
             self.pos[key, 0] = self.pos[ref] - len(self.wrap[ref][0])
 
@@ -273,30 +303,62 @@ class Linker:
         # The inner entry point and the address adder use the very same rule.
         from native import ADVANCE
         pack_into(">H", head, 2 + 2 * ADVANCE, heads["vm plus 1"])
-        ext = bytearray()
+        spare = hsize
+        ext = bytearray(512)  # Register processor extension slots on page one.
+        head += bytes(HEAD - len(head))
+        aliases, same = {}, {}
+        for name, (kind, tabs) in self.ops.items():
+            if name in native or name in self.refs or name.startswith("vm call "):
+                continue
+            for j, body in enumerate(tabs):
+                if (name, j) not in self.wrap:
+                    self.pos[name, j] = same.setdefault((kind, body), self.pos[name, j])
+
+        # Resolve the addresses reserved by the first pass without changing
+        # any table lengths. These slots hold pointers, never guest results.
+        self.calls.bind(self, heads)
+        relocations = {"vm call addresses", "vm call class pointers", "vm call header",
+                       "vm call page", "vm call literal pointers"}
+        arrays = ("vm call ligature ", "vm call array ", "vm call payload ")
+        for key in self.ops:
+            if key in relocations or key.startswith(arrays):
+                address = self.pos[key, 0] - self.ll
+                replacement = self.ops[key][1][0]
+                assert len(contents[address]) == len(replacement), key
+                contents[address] = replacement
+
+        # A Type 7 wrapper uses a 32-bit forward displacement. Its low
+        # word must also be a valid glyph ID in the memory reader.
         for key, kind, targets in packets:
-            assert heads[key] == len(head)
+            h = heads[key]
             offsets = []
             for item in targets:
                 pos = page + len(ext)
                 dest = body_base + item if isinstance(item, int) else self.pos[item] - self.ll
-                # A low half-word of FFFE cannot be read as a glyph.
-                if (dest - pos) % page == 65534:
-                    ext += bytes(2)
-                    pos += 2
-                offsets.append(pos - len(head))
-                ext += pack(">HHI", 1, kind, dest - pos)
-            assert offsets[-1] < 65536, (key, offsets[-1])
-            head += w(7, 0, len(offsets), *offsets)
+                if (kind, dest) in aliases:
+                    pos = aliases[kind, dest]
+                elif h <= spare <= HEAD - 8 and (dest - spare) % page != 65534:
+                    pos = spare
+                    spare += 8
+                    head[pos:pos + 8] = pack(">HHI", 1, kind, dest - pos)
+                else:
+                    if (dest - pos) % page == 65534:
+                        ext += bytes(2)
+                        pos += 2
+                    ext += pack(">HHI", 1, kind, dest - pos)
+                aliases[kind, dest] = pos
+                offsets.append(pos - h)
+            assert min(offsets) > 0 and max(offsets) < 65536, (key, h, max(offsets))
+            head[h:h + 6 + 2 * len(offsets)] = w(7, 0, len(offsets), *offsets)
         self.ram_word = (self.ll + body_base) // 2
         self.shift = self.ram_word - self.ram
-        assert len(head) == hsize
-        assert page + len(ext) <= 2 * page - 24, len(ext)
+        hsize = len(head)
+        assert page + len(ext) <= TEST, len(ext)
         image = head + bytes(page * PAGES - hsize)
         image[script:feature] = sl
         image[feature:feature + len(f)] = f
         image[body_base:body_base + len(boot)] = boot
-        for at, data in contents.items():
+        for at, data in (contents | shared).items():
             image[at:at + len(data)] = data
         image[page:page + len(ext)] = ext
         image[page - 14:page - 6] = w(1, 0, 1, 8)
@@ -307,4 +369,6 @@ class Linker:
             image[cov:cov + 10] = coverage(range(32766, 65534) if i == 1 else range(32768))
         for pos in range(0, len(image), page):
             assert max(words(image[pos:pos + page])) < 65534
-        return lead + image
+        from processor import assemble_reader
+
+        return assemble_reader(self, lead + image)

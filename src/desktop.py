@@ -14,7 +14,7 @@ import plot as numbers
 from arithmetic import calculator
 from boot import CPU, RAM, RESERVED
 from machine import Code, run
-from tables import Linker, ctx, multiple, rev, single
+from tables import Linker, ctx, ligatures, multiple, rev, single
 
 
 def menu(linker):
@@ -336,11 +336,29 @@ def replicate(linker):
     fn = {name: glyphs.TOKEN + 130 + i for i, name in enumerate(glyphs.FUNCTIONS)}
     code = Code()
     code.label("keywords")
+    # Carry a function and its opening parenthesis together while
+    # doubling. The ungrouped form remains available during typing.
+    grouped = {glyphs.TOKEN + 151 + i: name
+               for i, name in enumerate(("SIN", "COS", "TAN"))}
+    for v, name in grouped.items():
+        code.key(glyphs.token(name + "("), v)
     for name, v in fn.items():
         code.key(glyphs.token(name), v)
     code.key(glyphs.token("PI"), glyphs.TOKEN + 127)
     code.key((glyphs.BEGIN, *glyphs.token("Y=")), glyphs.BEGIN)
     code.key(glyphs.token("**"), glyphs.token("^")[0])
+
+    # The adjacent exchanges in each doubling round cost quadratically
+    # in expression width. Carry [operator tag, X] for the three tokens
+    # [X, operator, X]. The two Xs always acquire the same sample index.
+    # Restore all three tokens before precedence or arithmetic is applied.
+    first_tag = 130 + len(glyphs.FUNCTIONS)
+    tags = {op: first_tag + i for i, op in enumerate(glyphs.OPS)}
+    assert max(tags.values()) < min(grouped) - glyphs.TOKEN
+    assert max(grouped) < glyphs.X
+    for op, tag in tags.items():
+        code.key(glyphs.token("X" + op + "X"), 20120 + tag)
+    code.key(glyphs.token("X**X"), 20120 + tags["^"])
     run(linker, "words", code)
     # A counter resides immediately after the expression. The continuation
     # word chooses whether the next clock will fork the sequence again.
@@ -349,10 +367,14 @@ def replicate(linker):
     code.label("begin vector")
     code.change({glyphs.token("X")[0]: glyphs.X, glyphs.END: 20109})
     code.put(20109, [glyphs.END, ticker + 7])
+    for tag in tags.values():
+        code.put(20120 + tag, [glyphs.TOKEN + tag, glyphs.X])
     run(linker, "vector", code)
     ordinary = {ord(chr(i).upper()) for i in glyphs.chars} | set(
         range(127, 130 + len(glyphs.FUNCTIONS))
     )
+    ordinary.update(tags.values())
+    ordinary.update(g - glyphs.TOKEN for g in grouped)
     fst = sorted(ordinary | set(range(160, 160 + glyphs.COLUMNS, 2)) - {128})
     snd = sorted(ordinary | set(range(161, 160 + glyphs.COLUMNS, 2)) - {129})
     caption_cells = [glyphs.LEFT + i for i in fst]
@@ -375,14 +397,34 @@ def replicate(linker):
     code.fan(src, glyphs.block(ticker + 1, 7))
     for k, v in clone.items():
         code.put(enc[k], v)
-    code.exchange(expression_cells, caption_cells)
+
+    # A sample boundary prevents exchanges across columns. Within one
+    # column, X from the odd copy can only cross the corresponding even
+    # X. Omitting the other combinations leaves space for the new tags.
+    n = glyphs.COLUMNS // 2
+    code.exchange(expression_cells[:-n], caption_cells)
+    for j, var in enumerate(expression_cells[-n:]):
+        code.exchange([var], [*caption_cells[:-n], caption_cells[-n + j]])
     run(linker, "copy", code, 8)
 
     code = Code()
     code.label("complete vector")
     code.change(to_plain)
     code.put(ticker, [])
+    for g, name in grouped.items():
+        code.put(g, [fn[name], *glyphs.token("(")])
+
+    # Use the existing two join stages to form and expand a temporary
+    # pair index. Neither stage stores any arithmetic result.
+    rows = []
+    for op, tag in tags.items():
+        for j in range(glyphs.COLUMNS):
+            var = glyphs.X + j
+            out = machine.BUS + 3 + len(rows)
+            code.put(out, [var, *glyphs.token(op), var])
+            rows.append(((glyphs.TOKEN + tag, var), out))
     run(linker, "join", code)
+    linker.ops["join/sequence index 0"] = (4, list(ligatures(rows)))
 
 
 def evaluate(linker):

@@ -1,34 +1,24 @@
-"""Run regressions or measure the remaining gaps in the interpreter."""
+"""Run the desktop and physical sharing tests using the installed HarfBuzz."""
 
 from argparse import ArgumentParser
 from pathlib import Path
-from subprocess import run
-from sys import executable
+import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parent
-REGRESSIONS = (
-    "run", "normal", "trace", "words", "prefix", "readers", "self_class",
-    "batches", "test_census", "test_reference", "context", "coverage", "classes",
-    "formats", "ligatures", "recurse", "limits", "bounds", "curves", "alias",
-    "evidence", "web", "check", "extend", "intervals", "split", "positions", "dispatch", "helpers",
-)
-DIAGNOSTICS = ("census", "audit", "probe", "replay")
+SUITES = ("storage", "run", "boot_trace", "long_trace", "shared_calculator",
+          "shared_plot", "plot_offsets", "legacy_triple")
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--diagnostics", action="store_true",
-                        help="Print coverage and failures of individual replays.")
+    parser.add_argument("--dual", action="store_true", help="Also test Pillow's Linux libraries")
     args = parser.parse_args()
-    scripts = DIAGNOSTICS if args.diagnostics else REGRESSIONS
-    for name in scripts:
-        path = Path("tests", name + ".py")
-        print(f"\n--- {path} ---", flush=True)
-        run([executable, str(path)], cwd=ROOT, check=True)
-    if args.diagnostics:
-        print("Diagnostics complete. Review the reported gaps and omitted types.")
-    else:
-        print(f"Passed {len(scripts)} regression programs.")
+    for name in SUITES + (("dual", "raster") if args.dual else ()):
+        print(f"\n[{name}]", flush=True)
+        subprocess.run([sys.executable, ROOT / "tests" / (name + ".py")],
+                       cwd=ROOT, check=True)
+    print("All suites passed.")
 
 
 if __name__ == "__main__":

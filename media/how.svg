@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="764" viewBox="0 0 960 764" role="img" aria-labelledby="title desc">
+  <title id="title">How the font reads its own boot rule</title>
+  <desc id="desc">The first BOOT starts the outer computer. Its editor turns the font selection into glyph position 4. The final instruction of lookup 20 reads 00 04 00 14. Start at position 4 and call lookup 20 again. The last two bytes also form slot 29 of lookup 1317. Substituting glyph 29 returns glyph 20. If that word changes from hexadecimal 00 14 to 01 6D, the interpreter calls lookup 365 instead and leaves the second BOOT as text.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, "Liberation Sans", sans-serif; font-size: 20px; fill: #191913 }
+    .title { font-size: 34px; font-weight: bold; letter-spacing: -1px }
+    .name { font-size: 23px; font-weight: bold; letter-spacing: -.35px }
+    .accent { fill: #1c38d5 }
+    .code { font-family: Consolas, "Liberation Mono", monospace }
+    .fine { font-size: 17.5px; fill: #52524c }
+    .num { font-family: Consolas, "Liberation Mono", monospace; font-size: 18px }
+    .word { font-family: Consolas, "Liberation Mono", monospace; font-size: 34px; font-weight: bold; fill: #fff }
+    .center { text-anchor: middle }
+    .rule { stroke: #c1c2b9; stroke-width: 1.5 }
+    .blue { stroke: #1c38d5; fill: none; stroke-width: 2.5 }
+    .line { stroke: #191913; fill: none; stroke-width: 2.5 }
+  </style>
+  <defs>
+    <g id="monitor" stroke="#191913" stroke-linejoin="round">
+      <rect x="0" y="0" width="134" height="100" rx="9" fill="#e7dfcf" stroke-width="3"/>
+      <rect x="8" y="8" width="118" height="69" rx="4" fill="#191913" stroke-width="2"/>
+      <rect x="13" y="13" width="108" height="59" rx="1.5" fill="#fffef9" stroke="none"/>
+      <path d="M13 22H121" stroke-width="1.5"/>
+      <path d="M18 17.5H22M26 17.5H34M38 17.5H48M52 17.5H61M110 17.5H116" stroke-width="2"/>
+      <path d="M13 84H19V90H13Z" stroke="none" fill="#1c38d5"/>
+      <path d="M84 87H120" stroke-width="4"/>
+      <path d="M7 100H127V104H7Z" fill="#191913"/>
+    </g>
+    <g id="window" stroke="#191913" stroke-width="1.5" fill="#fffef9">
+      <rect x="25" y="27" width="84" height="41"/>
+      <path d="M25 35H109M29 31H33M37 31H105" stroke-width="2"/>
+    </g>
+  </defs>
+
+  <rect width="960" height="764" fill="#f8f7f2"/>
+  <text class="title" x="36" y="53">How the font reads its own boot rule</text>
+  <path d="M36 79H924" class="line"/>
+
+  <!-- The entire selector occupies a single position in the guest input. -->
+  <text class="name" x="36" y="130">One line of text</text>
+  <text class="fine" x="36" y="166">Glyph position</text>
+  <g class="center">
+    <rect x="254" y="98" width="180" height="46" fill="#e6e5dc"/>
+    <rect x="439" y="98" width="300" height="46" fill="#dfe3ff"/>
+    <rect x="744" y="98" width="180" height="46" fill="#e6e5dc"/>
+    <g>
+      <text class="code" style="font-size:28px" x="276" y="130">B</text>
+      <text class="code" style="font-size:28px" x="321" y="130">O</text>
+      <text class="code" style="font-size:28px" x="366" y="130">O</text>
+      <text class="code" style="font-size:28px" x="411" y="130">T</text>
+      <text class="code accent" style="font-size:27px;font-weight:bold" x="589" y="130">;@FontComputer:</text>
+      <text class="code" style="font-size:28px" x="766" y="130">B</text>
+      <text class="code" style="font-size:28px" x="811" y="130">O</text>
+      <text class="code" style="font-size:28px" x="856" y="130">O</text>
+      <text class="code" style="font-size:28px" x="901" y="130">T</text>
+      <text class="num" x="276" y="168">0</text>
+      <text class="num" x="321" y="168">1</text>
+      <text class="num" x="366" y="168">2</text>
+      <text class="num" x="411" y="168">3</text>
+      <text class="num accent" x="589" y="168" style="font-weight:bold">4</text>
+      <text class="num" x="766" y="168">5</text>
+      <text class="num" x="811" y="168">6</text>
+      <text class="num" x="856" y="168">7</text>
+      <text class="num" x="901" y="168">8</text>
+    </g>
+  </g>
+  <text x="589" y="203" class="center">The font selection becomes a single glyph.</text>
+  <path d="M36 228H924" class="rule"/>
+
+  <!-- One row of physical bytes, with a different view on either side. -->
+  <text class="name" x="36" y="273">Lookup 20</text>
+  <text class="fine" x="36" y="300">Last instruction</text>
+  <g class="center">
+    <text x="457" y="273" style="font-weight:bold">Start at position 4</text>
+    <text x="721" y="273" class="accent" style="font-weight:bold">Call lookup 20 again</text>
+    <path class="line" d="M331 302V290H583V302"/>
+    <path class="blue" d="M595 302V290H847V302"/>
+    <path d="M254 312H325V382H254ZM853 312H924V382H853Z" fill="#e6e5dc"/>
+    <path d="M331 312H583V382H331Z" fill="#272721"/>
+    <path d="M595 312H847V382H595Z" fill="#1c38d5"/>
+    <path d="M457 312V382M721 312V382" stroke="#fff" stroke-opacity=".45" stroke-width="2"/>
+    <text class="word" x="394" y="359">00</text><text class="word" x="520" y="359">04</text>
+    <text class="word" x="658" y="359">00</text><text class="word" x="784" y="359">14</text>
+    <g fill="#787971">
+      <circle cx="277" cy="347" r="3"/><circle cx="290" cy="347" r="3"/><circle cx="303" cy="347" r="3"/>
+      <circle cx="876" cy="347" r="3"/><circle cx="889" cy="347" r="3"/><circle cx="902" cy="347" r="3"/>
+    </g>
+    <text x="457" y="410" class="num">GSUB + 131138</text>
+    <text x="721" y="410" class="num accent">GSUB + 131140</text>
+    <path class="blue" d="M595 393V425H847V393M721 425V443"/>
+    <path fill="#1c38d5" d="M714 439H728L721 449Z"/>
+    <text class="name accent" x="721" y="476">Slot 29</text>
+  </g>
+  <text class="fine" x="36" y="353">Bytes in hex</text>
+  <text class="fine" x="36" y="410">Byte offset</text>
+  <text class="name" x="36" y="472">Lookup 1317</text>
+  <text class="fine" x="36" y="499">Substitution array</text>
+  <text x="254" y="469" class="code" style="font-size:20px">131082 + 2 × 29 = 131140</text>
+  <text x="254" y="499" class="fine">Two-byte slots begin at offset 131082.</text>
+  <text class="center code accent" x="721" y="512" style="font-size:22px;font-weight:bold">Glyph 29 → Glyph 20</text>
+  <text x="36" y="553">The interpreter looks up glyph 29 to read the call target from those same two bytes.</text>
+
+  <!-- The same text with one word of GSUB changed. -->
+  <path d="M36 580H924" class="line"/>
+  <path d="M480 613V733" class="rule"/>
+  <g transform="translate(38 611)">
+    <use xlink:href="#monitor"/>
+    <g transform="translate(43 26) scale(.36)"><use xlink:href="#monitor"/></g>
+    <path d="M61 42H65M69 42H73M61 47V49H73V47" class="blue"/>
+  </g>
+  <text x="198" y="631" class="code accent" style="font-size:20px;font-weight:bold">00 14 → 20</text>
+  <text x="198" y="668" class="name">The rule calls itself.</text>
+  <text x="198" y="701">The second computer</text>
+  <text x="198" y="727">starts up.</text>
+  <g transform="translate(508 611)">
+    <use xlink:href="#monitor"/>
+    <use xlink:href="#window"/>
+    <text x="67" y="59" class="code center" style="font-weight:bold;font-size:20px">BOOT</text>
+  </g>
+  <text x="667" y="631" class="code" style="font-size:20px;font-weight:bold;fill:#a23217">01 6D → 365</text>
+  <text x="667" y="668" class="name">The call goes to 365.</text>
+  <text x="667" y="701">The second BOOT</text>
+  <text x="667" y="727">remains plain text.</text>
+</svg>

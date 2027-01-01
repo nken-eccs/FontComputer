@@ -1,7 +1,7 @@
 """Compile the control interpreter. Frames consist entirely of live glyphs."""
 from machine import PC, PC_CAPACITY, HOST, SELECT, PENDING, VP, REPEAT
 from tables import ctx, w, coverage, multiple, single as single_table
-from native import PAGES, FIRST_CONTROL_WORD, ADVANCE, CONTROL
+from native import INDEX, PAGES, FIRST_CONTROL_WORD, ADVANCE, CONTROL
 
 ANY = range(65534)
 NZ = range(1, 65534)
@@ -12,6 +12,10 @@ LIVE = range(TAG, TAG + PC_CAPACITY)
 # A normal substitution can return the same nine glyphs as plain data.
 EXECUTE_RESULT = LIVE.stop
 REQUESTS = range(TAG, EXECUTE_RESULT + 1)
+# STEP unwraps a single transition. RUN feeds the returned frame back
+# to the same decoder until its phase is terminal or its budget runs out.
+STEP = EXECUTE_RESULT + 1
+RUN = STEP + 1
 
 
 # The scalar context decoder walks one Coverage at a time.
@@ -58,6 +62,7 @@ def compile_reader(linker, mem, root):
         return delta_ids[value]
 
     transfers = {}
+    deferred_transfers = []
 
     def transfer(name, src, dest, bits, half=True, sign=1, zero=False):
         """Transfer a register into others one radix digit at a time.
@@ -65,38 +70,52 @@ def compile_reader(linker, mem, root):
         Each match removes the most significant remaining digit. For a
         byte offset, omit bit zero. The linker word-aligns all targets.
         Each recursive call removes a nonzero digit before it recurs.
-        It takes at most eight calls for a 16-bit register. Unless zero
+        It takes at most 16 calls for a 16-bit register. Unless zero
         is requested, the source is a disposable scratch register.
         """
         origin = min(src, *dest)
         x = src - origin
         positions = [j - origin for j in dest]
-        rows = []
-        # Wider digits reduce nested lookups for the bank selector and
-        # frequently used return registers. Keep the other transfers
-        # narrow to limit the number of subtables in the font.
-        radix_bits = 4 if half else (2 if x and x not in (5, 7, 10, 15) else 3)
-        if half and x == 0 and positions in ([1], [3]):
-            radix_bits = 6
         key = (x, tuple(positions), half, sign, bits, zero)
         if key in transfers:
             return [(origin, transfers[key])]
         ident = put(name, 5, [])
-        for b in reversed(range(int(half), bits, radix_bits)):
-            digit = min(radix_bits, bits - b)
-            for digit_value in reversed(range(1, 1 << digit)):
-                v = digit_value << b
-                ops = []
-                if b > int(half) or zero:
-                    ops = [(x, decrements[v])] if v in (1, 2) else add(x, -v)
+
+        def digits(width):
+            for bit in reversed(range(int(half), bits, width)):
+                for digit in reversed(range(1, 1 << min(width, bits - bit))):
+                    yield bit, digit << bit
+
+        # Preserve the existing delta vocabulary and allocation order.
+        # Different schedules can then use the same scratch operations
+        # without moving the lookup IDs referenced by the control image.
+        fast_pointer = half and x == 0 and positions in ([1], [3])
+        old_width = 4 if half else (2 if x and x not in (5, 7, 10, 15) else 3)
+        for bit, value in digits(6 if fast_pointer else old_width):
+            if (bit > int(half) or zero) and value > 2:
+                add(x, -value)
+            add(positions[0], sign * (value >> int(half)))
+
+        def emit_transfer():
+            # Narrow digits leave room for the second view of each rule.
+            # Wide fan-out and frequently used pointers favor fewer calls.
+            rows = []
+            width = 3 if fast_pointer or (not x and len(positions) == 21) else 1
+            for bit, value in digits(width):
+                actions = []
+                if bit > int(half) or zero:
+                    actions = ([(x, decrements[value])] if value in (1, 2)
+                               else add(x, -value))
                 for j in positions:
-                    ops += add(j, sign * (v >> int(half)))
+                    actions += add(j, sign * (value >> int(half)))
                 tests = [anywhere] * (max(x, *positions) + 1)
-                tests[x] = range(v, min(65534, v + (1 << b)))
-                if b > int(half):
-                    ops.append((0, ident))
-                rows.append(ctx(tests, ops))
-        linker.ops["vm " + name] = (5, rows)
+                tests[x] = range(value, min(65534, value + (1 << bit)))
+                if bit > int(half):
+                    actions.append((0, ident))
+                rows.append(ctx(tests, actions))
+            linker.ops["vm " + name] = (5, rows)
+
+        deferred_transfers.append(emit_transfer)
         transfers[key] = ident
         return [(origin, ident)]
 
@@ -129,6 +148,23 @@ def compile_reader(linker, mem, root):
     directory = linker.first["directory"]
     pages = [mem] + [linker.first[f"memory {k}"] for k in range(1, PAGES)]
     readers = {}
+    # Reuse the gap immediately after the last dual-purpose header.
+    # Existing controller, tick and increment IDs stay stable across builds.
+    slots = iter(linker.directory.free_slots)
+
+    def reserve(label, kind):
+        slot = next(slots)
+        name = "vm " + label
+        assert linker.order[slot - linker.count] == "directory alias"
+        linker.order[slot - linker.count] = name
+        linker.first[name] = slot
+        linker.ops[name] = (kind, [])
+        return slot
+
+    read_word = reserve("word", 5)
+    # In the range comparator, 65533 + 131 is 128 modulo 65536.
+    delta_ids[131] = reserve("plus 131", 1)
+    linker.ops["vm plus 131"] = (1, [w(1, 6, 131) + coverage(ANY)])
 
     # A previously read word may itself look like a page selector. In
     # that case a class-zero gap will not match. Bring a copy of the
@@ -151,7 +187,7 @@ def compile_reader(linker, mem, root):
 
     def fetch(i):
         if i not in readers:
-            tests = [context({0: 0, i - 3: range(FIRST_CONTROL_WORD)}, [(i - 3, directory)])]
+            tests = [context({0: 0, i - 3: range(FIRST_CONTROL_WORD)}, [(i - 3, read_word)])]
             for high in range(2):
                 g = {0: 0, i - 3: range(32768 * high, min(65534, 32768 * (high + 1)))}
                 ops = add(i - 3, -2 * high) + [(i - 3, pages[high])]
@@ -225,7 +261,7 @@ def compile_reader(linker, mem, root):
                             for r in (range(22000), range(22000, 44000), range(44000, 65534))])
     # All lookup headers fit in page zero. The offset stored in the
     # directory is a byte offset, while the reader takes a word index.
-    enter = add(4, 1) + [(4, directory)]
+    enter = add(4, 1) + [(4, read_word)]
     # Bundle the small address calculations for consecutive fields.
     # These are arithmetic offsets. Only the following reads supply data.
     # There is no stored mapping from an offset to a target. For small
@@ -242,28 +278,31 @@ def compile_reader(linker, mem, root):
     # input range also gives the interpreter itself a short Coverage.
     fan = put("header pointers", 2, [
         multiple({x: [x, x + 2, x + 3, x + 4, x, x]
-                  for x in range(start, min(start + 3500, 32767))})
-        for start in range(CONTROL // 2, 32767, 3500)])
+                  for x in range(start, min(start + 3500, 24576))})
+        for start in range(CONTROL // 2, 24576, 3500)])
     # On this busy interval cache only the arithmetic shift x >> 1.
     # It is independent of the contents and positions of the headers.
     interval = range(CONTROL, 22528)
-    upper = range(32768, 38000)
+    upper = range(32768, 49152)
     halve = put("shift right", 1, [
         single_table({x: x >> 1 for x in span}) for span in (interval, upper)])
     # Below the control header, construct the same six offsets by
     # arithmetic. The hot range retains its one-step expansion.
     shift = copy(4) + [(5, clear)] + advance(4, 5) + drop(4)
     expand = copy(4) * 5 + add(5, 2) + add(6, 3) + add(7, 4)
-    enter += choice("word address",
+    word_address = choice("word address",
         ({4: interval}, [(4, halve), (4, fan)]),
         ({4: upper}, [(4, halve), (4, fan)]),
         ({4: range(CONTROL)}, shift + expand),
+        ({4: range(49152, 65534)}, shift + expand),
         ({4: ANY}, shift + [(4, fan)]))
-    enter += [(4, directory), (5, directory)]
+    even_address = word_address + [(4, directory), (5, directory)]
+    locate = reserve("header", 5)
+    enter += [(0, locate)]
 
     # [kind, remaining, cursor, header, table, ...]
     retry = copy(6) + add(7, 1) + copy(8)
-    sub = [(5, decrements[1]), (6, directory)] + advance(6, 9) + drop(6)
+    sub = [(5, decrements[1]), (6, read_word)] + advance(6, 9) + drop(6)
     sub += field(8)
     # Records beyond the first two positions move the active frame
     # past an arbitrary prefix of the tape. A saved cursor, count and
@@ -272,18 +311,45 @@ def compile_reader(linker, mem, root):
     width = MAX_INPUT - 1
     bias_index = 4000
     offsets = range(2, width + 1)
+    blanks = reserve("stack space", 2)
+    linker.ops["vm stack space"] = (2, [multiple({n: [0] * n for n in range(2, width)})])
+
+    def padspace(where, n):
+        # The temporary cells are discarded without being examined.
+        if n <= 4:
+            return copy(where) * n
+        return copy(where) + [(where, clear)] + add(where, n) + [(where, blanks)]
+
     pad = choice("save prefix", *[
-        ({5: bias_index + i, 9 + i: ANY}, copy(9) * (width - i)) for i in offsets])
+        ({5: bias_index + i, 9 + i: ANY}, padspace(9, width - i)) for i in offsets])
     dest = 9 + width
-    shift_frame = copy(dest) + [(dest, clear)] + copy(dest) * 8
+    shift_frame = padspace(dest, 9)
     shift_frame += move(0, dest, zero=True) + add(0, SLIDE) + add(dest + 1, ENTER)
     shift_frame += move(4, dest + 4, zero=True)
     shift_frame += copy(dest + 9) + move(dest + 9, dest + 2) + drop(dest + 9)
     shift_frame += drop(1, 4)
     shift_frame = pad + choice("shift frame", ({dest: ANY}, shift_frame))
     offset_range = range(bias_index + 2, bias_index + width + 1)
+    # A root context can issue the directory load as ordinary records
+    # of tick itself. ADDRESS means register 4 now holds a byte offset.
+    # Both paths proceed through the same header decoder.
+    ADDRESS = 16
+    promote = reserve("address ready", 1)
+    arrive = reserve("address consumed", 1)
+    linker.ops["vm address ready"] = (1, [w(1, 6, ADDRESS - ENTER) + coverage(ANY)])
+    linker.ops["vm address consumed"] = (1, [w(1, 6, (COV - ADDRESS) % 65536) + coverage(ANY)])
+    aligned = [(4, halve), (4, fan), (4, directory), (5, directory),
+               (5, decrements[1]), (6, directory)] + sub[2:]
+    hot = reserve("header fields", 5)
+    linker.ops["vm header fields"] = (5, [
+        context({4: range(CONTROL, 22528, 2)}, aligned),
+        context({4: range(upper.start, upper.stop, 2)}, aligned),
+        context({4: ANY}, [(0, locate)] + sub)])
+    ordinary = add(4, 1) + [(4, directory), (0, hot)]
     step += choice("subtable",
+        ({1: ADDRESS, 8: ANY}, [(0, hot), (1, arrive)]),
         ({1: ENTER, 5: offset_range, 11: ANY}, shift_frame),
+        ({1: ENTER, 4: range(INDEX - 1, 32767), 8: ANY}, ordinary + transition(ENTER, COV)),
         ({1: ENTER, 8: ANY}, enter + sub + transition(ENTER, COV)),
         ({1: SUB, 5: NZ, 8: ANY}, retry + sub + transition(SUB, COV)))
 
@@ -328,6 +394,7 @@ def compile_reader(linker, mem, root):
 
     setup += consecutive("coverage header", 10, 2) + transition(COV, SEARCH)
     step += choice("coverage",
+        ({1: COV, 4: 5, 9: ANY}, setup),
         ({1: COV, 4: 7, 8: 1, 9: ANY}, ext + setup),
         ({1: COV, 9: ANY}, setup))
 
@@ -394,11 +461,17 @@ def compile_reader(linker, mem, root):
         normalize += copy(2) + add(2, -start) + move(2, 13, 14, bits=14, sign=-1) + drop(2)
         bands.append(({2: range(start, stop), 13: range(start)}, reject))
         bands.append(({2: range(start, stop), 14: ANY}, normalize))
+    # Format 1 delta substitutions and Format 3 contexts need only
+    # membership. For a full-domain range both biased distances may
+    # be zero. Indexed substitutions still compute the exact row.
     shift_range = choice("near range",
+        ({4: 1, 8: 1, 12: 0, 13: 65533}, add(12, 128) + add(13, 131)),
+        ({4: 5, 8: range(3, 5 + MAX_INPUT), 12: 0, 13: 65533}, add(12, 128) + add(13, 131)),
         ({2: range(HOST, HOST + PC_CAPACITY), 12: range(HOST - 64, HOST + 64), 13: range(HOST - 64, HOST + 64)}, local),
         *bands,
         ({14: ANY}, extra))
     probe = choice("member",
+        ({1: SEARCH, 8: 1, 10: 2, 11: NZ, 13: ANY}, span + shift_range),
         ({1: SEARCH, 4: 5, 8: 4, 10: 1, 11: NZ, 13: ANY}, one + counter_point),
         ({1: SEARCH, 4: 5, 8: 4, 10: 2, 11: NZ, 13: ANY}, span + counter_range + shift_range),
         ({1: SEARCH, 3: 0, 10: 1, 11: NZ, 12: range(FIRST_CONTROL_WORD, cursor_limit), 13: ANY},
@@ -410,7 +483,7 @@ def compile_reader(linker, mem, root):
     found = add(14, bias) + move(12, 14, sign=-1) + drop(9, 5) + drop(10) + accepted
     # A register add with a small immediate is common for short ranges.
     relative = choice("relative index",
-        *[({12: 128 - i, 14: ANY}, add(14, i)) for i in range(16)],
+        *[({12: 128 - i, 14: ANY}, add(14, i)) for i in range(8)],
         ({14: ANY}, add(14, 128) + move(12, 14, sign=-1, bits=8)))
     near = relative + drop(9, 5) + drop(10) + accepted
     # Subtract the highest equal base-four digit from both scratch
@@ -437,21 +510,16 @@ def compile_reader(linker, mem, root):
         ({12: 0}, drop(2) + drop(8, 7) + transition(SEARCH, MISS)),
         ({13: ANY}, drop(2) + drop(12) + add(9, 1)))
     decide = choice("membership",
+        ({1: HIT}, []),
         ({1: SEARCH, 10: 2, 12: range(129), 13: range(128, 192), 16: ANY}, near),
-        *[({1: SEARCH, 2: x, 10: 1, 12: x, 14: ANY}, drop(10, 4) + accepted)
-          for x in range(HOST, HOST + PC_CAPACITY)],
-        # The preceding equality rows decide every control key. Only
-        # other glyphs need the general word comparison above.
-        ({1: SEARCH, 2: range(HOST, HOST + PC_CAPACITY), 10: 1, 11: 0, 14: ANY},
-         drop(8, 7) + transition(SEARCH, MISS)),
-        ({1: SEARCH, 2: range(HOST, HOST + PC_CAPACITY), 10: 1, 14: ANY},
-         drop(12) + add(9, 1)),
         ({1: SEARCH, 10: 1, 14: ANY}, equal),
         ({1: SEARCH, 10: 2, 12: range(bias + 1), 13: range(bias, 65534), 16: ANY}, found),
         ({1: SEARCH, 10: 2, 11: 0, 16: ANY}, drop(8, 9) + transition(SEARCH, MISS)),
         ({1: SEARCH, 10: 2, 16: ANY}, drop(12, 3)))
-    again = when("more", SEARCH, 14, (probe + decide) * 5) * 9
-    step += probe + decide + when("find", SEARCH, 14, again)
+    # One further pair is part of the interpreted instruction. If the
+    # search is still live next tick, batch further probes in order.
+    more_points = when("more", SEARCH, 14, (probe + decide) * 7)
+    step += probe + decide + when("find", SEARCH, 14, probe + decide)
     common = step
     step = []
 
@@ -491,9 +559,14 @@ def compile_reader(linker, mem, root):
     # The current position is n = slot 8 - 4. Pad before the tape
     # temporarily so that one transfer can read any selected position.
     read_key = reload(14 + MAX_INPUT)
+    narrow = 20
+    small_key = [(2, clear)] + copy(narrow) + [(2, reserve("short key", 5))] + drop(narrow)
     key_at = choice("context operand", *[
         ({8: n + 4, 15 + n: ANY},
-         copy(15) * (MAX_INPUT - n - 1) + read_key + drop(15, MAX_INPUT - n - 1))
+         copy(15) * (narrow - 15 - n) + small_key + drop(15, narrow - 15 - n))
+        for n in range(1, narrow - 14)], *[
+        ({8: n + 4, 15 + n: ANY},
+         padspace(15, MAX_INPUT - n - 1) + read_key + drop(15, MAX_INPUT - n - 1))
         for n in range(1, MAX_INPUT)])
     following = key_at + copy(10) + copy(8) + add(8, -1)
     following += move(8, 11) + drop(8) + read(10) + copy(11) + advance(10, 11)
@@ -507,6 +580,7 @@ def compile_reader(linker, mem, root):
         ({1: HIT, 4: 5, 8: range(5, 5 + MAX_INPUT),
           11: range(remaining + 1, remaining + MAX_INPUT)}, following))
     indexed = choice("indexed",
+        ({1: (SEARCH, MISS)}, []),
         ({1: HIT, 3: 0, 4: (2, 4, 5), 8: 1, 9: 0, 10: range(FIRST_CONTROL_WORD, 32765)},
          drop(9) + copy(9) + add(9, 3) + [(9, mem)]),
         ({1: HIT, 4: (2, 4, 5), 8: 1, 10: ANY}, select))
@@ -581,7 +655,15 @@ def compile_reader(linker, mem, root):
     # A test of that value makes the result dependent on the iteration.
     depends = choice("watch rule", ({0: LIVE, 13: range(8611, 8643)}, boundaries[LIMIT]))
     test2 = field(13, 2) + depends
+    # Preserve the rule address while loading its second input.
+    # On the local page one expansion gives [address + 2, address].
+    local_rules = range(FIRST_CONTROL_WORD, FIRST_CONTROL_WORD + 2048)
+    second_input = reserve("second pointer", 2)
+    linker.ops["vm second pointer"] = (2, [multiple({
+        x: [x + 2, x] for x in local_rules})])
     try_second = choice("test second",
+        ({3: 0, 12: 2, 13: local_rules, 17: ANY},
+         [(13, second_input), (13, mem)] + depends),
         ({3: 0, 12: 2, 13: range(FIRST_CONTROL_WORD, 32766), 17: ANY},
          copy(13) + add(13, 2) + [(13, mem)] + depends),
         ({12: 2, 17: ANY}, test2))
@@ -654,7 +736,15 @@ def compile_reader(linker, mem, root):
             compare += drop(end) + drop(14, 1 + pad)
             tests.append(({1: READY, 13: range(component + 1, max_components + 1),
                            15: pos, cell: ANY}, compare))
+        if component == 2:
+            second_cases = tests
         trial += choice(f"component {component}", *tests)
+
+    # A pair never needs components 3 and later. Enter the remainder
+    # only through the second component's length and position guards.
+    linker.ops["vm component 2"] = (5, [
+        context(test, ops + trial[3:]) for test, ops in second_cases])
+    trial = trial[:3]
 
     commit = []
     for pos in range(2):
@@ -699,7 +789,9 @@ def compile_reader(linker, mem, root):
     # An action reading or changing the live counter itself cannot be
     # reused. A second glyph produced by a prior expansion is independent.
     refresh = choice("counter operand", ({5: 1, 10: range(8611, 8643)}, boundaries[LIMIT]))
-    refresh += choice("reload input", *[
+    refresh += choice("reload input",
+        *[({1: ENTER, 2: x, 5: 0, 9: x}, []) for x in LIVE[:4]],
+        *[
         ({1: ENTER, 5: i, 9 + i: ANY}, [(2, clear)] + copy(9 + i) + move(9 + i, 2) + drop(9 + i))
         for i in range(2)])
     # The first record can also select the next input on the tape.
@@ -788,6 +880,8 @@ def compile_reader(linker, mem, root):
     finish = drop(4, 3) + [(1, decrements[1])]
     again = exit_page + back + drop(6) + issue + transition(RET, ENTER) + refresh
     step += choice("resume",
+        ({1: (ENTER, SEARCH)}, []),
+        ({1: MISS, 5: NZ, 8: range(remaining)}, restore_miss + retry + transition(MISS, SUB)),
         ({1: RET, 3: 0, 5: 0, 6: ANY}, finish),
         ({1: RET, 5: 0, 6: ANY}, [(3, clear)] + finish),
         ({1: RET, 5: NZ, 6: ANY}, again),
@@ -816,18 +910,25 @@ def compile_reader(linker, mem, root):
     save += move(16, 1) + move(17, 2) + move(18, 3)
     save += drop(18) + add(15, 2) + add(5, NESTED - HIT)
     branch = choice("kind",
+        ({1: (SEARCH, MISS)}, []),
+        ({1: HIT, 4: 5, 11: 2, 14: ANY}, controls),
         ({1: HIT, 4: 5, 8: range(5, 5 + MAX_INPUT), 11: range(remaining, remaining + MAX_INPUT)}, wide_hit + first),
         ({1: HIT, 4: 5, 11: 0, 13: NZ, 15: ANY}, save),
         ({1: HIT, 4: 5, 11: 0, 13: 0, 15: ANY}, tail + controls),
-        ({1: HIT, 4: 5, 11: 2, 14: ANY}, controls),
         ({1: HIT, 4: (1, 2), 14: ANY}, payload),
         ({1: HIT, 4: 4, 8: 1, 15: ANY}, ligature),
         ({1: SET, 4: 4, 8: 1, 12: ANY}, further * 4))
     resume = step
     # A completed call can return another executable frame. Remove
     # the caller and leave the result on the same tape.
+    receipt = reserve("step request", 2)
+    repeat_step = reserve("repeat request", 2)
     tail_call = choice("enter result",
-        ({0: EXECUTE_RESULT, 1: DONE, 4: LIVE, 5: ENTER, 12: ANY}, drop(0, 4)))
+        ({1: (ENTER, SUB, SEARCH)}, []),
+        ({0: EXECUTE_RESULT, 1: DONE, 4: LIVE, 5: ENTER, 12: ANY}, drop(0, 4) + [(0, receipt)]),
+        ({0: STEP, 1: DONE, 4: LIVE, 5: ANY}, drop(0, 4)),
+        ({0: RUN, 1: DONE, 4: LIVE, 5: range(1, EMIT), 12: ANY},
+         drop(0, 4) + [(0, repeat_step)]))
     step = common + indexed + branch + step + tail_call
     # Leave the tape in place. Recover the tag and page, then issue the
     # parent's next record with the resulting input glyph.
@@ -838,6 +939,11 @@ def compile_reader(linker, mem, root):
                                                    transition(NESTED, HIT) + controls))
     t = put("tick", 5, [])
     tick = [(0, t)]
+    # Return mode 19 enters the indexed handler. A RUN request reuses
+    # this entry for each subsequent transition on the same glyph tape.
+    for request, mode in (("step", STEP), ("repeat", RUN)):
+        linker.ops[f"vm {request} request"] = (2, [multiple({
+            key: [mode, ENTER, key, 0, t, 19 if mode == RUN else 2, 0, 0, key] for key in LIVE})])
     expand = put("frame", 2, [])
     # Reassemble a caller after a shifted application. Its prefix is
     # untouched, even if the child inserted or deleted glyphs.
@@ -857,18 +963,34 @@ def compile_reader(linker, mem, root):
         context({0: CALL, 4: ANY}, [(4, t)]),
     ])
     assert all(pos == 0 for pos, _ in step)
+    VECTOR = 17
+    ACCEPTED = 18
+    vector = reserve("vector", 2)
+    predicate = reserve("predicate", 5)
+    interpret = reserve("context vector", 5)
+    linker.vectors = [linker.order[op - linker.count] for _, op in step]
+    lookup = add(4, 1) + [(4, directory), (1, promote)]
     linker.ops["vm tick"] = (5, [
         ctx([range(PC - 1, PC + PC_CAPACITY)], [(0, decode_pc), (0, t)]),
         ctx([REQUESTS, range(HOST - 1, HOST + PC_CAPACITY)], [(1, expand)]),
-        ctx([FRAME_TAGS, range(1, EMIT)], step),
+        context({0: FRAME_TAGS, 1: ENTER, 4: range(INDEX - 1, 32767), 5: 2}, lookup + step),
         ctx([(CALL, SLIDE)], [(0, stack)]),
+        context({0: FRAME_TAGS, 1: VECTOR, 12: ANY}, [(0, interpret)]),
+        ctx([FRAME_TAGS, SEARCH, range(HOST, HOST + PC_CAPACITY)],
+            more_points * 4 + step[5:]),
+        ctx([FRAME_TAGS, range(1, EMIT)], step),
     ])
     # Stop issuing batches of ticks as soon as the outer frame finishes.
     def batch(name, ops):
-        return choice(name, ({0: (CALL, SLIDE), 4: ANY}, ops), ({1: range(1, EMIT), 5: ANY}, ops))
+        return choice(name, ({0: (CALL, SLIDE), 4: ANY}, ops), ({1: (*range(1, EMIT), VECTOR), 5: ANY}, ops))
 
-    rest = batch("next", tick * 2 + batch("four ticks", tick * 4) * 13)
-    put("execute", 5, ctx([REQUESTS, ENTER] + [ANY] * 7, tick * 2 + rest))
+    four = batch("four ticks", tick * 4)
+    sixteen = batch("sixteen ticks", four * 4)
+    rest = batch("next", tick * 2 + sixteen * 5)
+    put("execute", 5, [
+        ctx([REQUESTS, ENTER] + [ANY] * 7, tick * 2 + rest),
+        ctx([RUN, ENTER] + [ANY] * 7, add(5, 17) + tick * 2 + rest * 2),
+    ])
     block = choice("next chunk", *pending)
     continuation = ctx([FRAME_TAGS, EMIT] + [ANY] * 9, block + resume + tick * 8)
     reuse = choice("reuse", *[
@@ -985,5 +1107,331 @@ def compile_reader(linker, mem, root):
             rules.append(head + cov + classes + storage(w(len(runs)), runs))
         put(label, 5, rules)
 
-    return ["vm execute", "vm continue", "vm retire"]
+    # The first twelve words are executable LookupList offsets. Pass a
+    # common probe to the selected object and recover its address label.
+    # The address, not the value returned, determines which call is issued.
+    low_words = [ctx([range(INDEX, 32768)], [(0, directory)])]
+    for address in range(1, INDEX):
+        low_words.append(ctx([address], [(0, clear)] + add(0, 2) + [(0, address - 1)]))
+    aligned = put("aligned word", 5, low_words)
 
+    # The high bit marks a half-word cursor in the lookup header. Splice
+    # adjacent big-endian words. The target subtable itself is word aligned.
+    odd = add(0, -32768) + copy(0) + add(1, 1) + [(0, aligned), (1, aligned)]
+    odd += copy(1) + [(2, clear)]
+    for bit in (12, 8):
+        for pos in (0, 1):
+            rows = []
+            for digit in range(15, 0, -1):
+                v = digit << bit
+                band = range(v, min(v + (1 << bit), 65534))
+                ops = add(0, -v)
+                if pos:
+                    ops += add(1, v >> 8)
+                rows.append(ctx([band, ANY], ops))
+            odd.append((pos, put(f"nibble {bit} {pos}", 5, rows)))
+    up = put("byte up", 1, single_table({x: x << 8 for x in range(256)}))
+    odd += [(0, up)] + drop(1) + move(1, 0, bits=8) + drop(1)
+    linker.ops["vm word"] = (5, low_words + [ctx([range(32768, 65534)], odd)])
+    # For an odd base and an odd Offset16 the carry is one word.
+    half = list(word_address)
+    for i in (4, 5, 6, 7):
+        half += add(i, 32768)
+    half += add(9, 1) + [(4, read_word), (5, read_word)]
+    linker.ops["vm header"] = (5, [
+        context({4: range(start, end, 2)}, half)
+        for start, end in ((1, 32767), (32767, 65523))
+    ] + [context({4: range(2 * INDEX)}, word_address + [(4, read_word), (5, read_word)]),
+         context({4: ANY}, even_address)])
+
+    # Link extra arithmetic shortcuts after the main program so that
+    # they do not renumber existing operands. These compute only sums
+    # and pointer pairs. The addressed data always comes from memory.
+    core = move(narrow, 2)[0][1]
+    linker.ops["vm short key"] = (5, [context({narrow - 2: ANY}, [(0, core)])])
+    pair = pointers("cover offset", FIRST_CONTROL_WORD, cursor_limit, [1, 0])
+    linker.ops["vm format"][1].insert(1, context(
+        {3: 0, 9: range(FIRST_CONTROL_WORD, cursor_limit)}, [(9, pair), (9, mem)]))
+    # An offset below 1024 bytes advances by at most 511 words.
+    # Both pointers therefore fit in the local cursor table.
+    local_set = advance(9, 10) + drop(9) + copy(9)
+    local_set += [(9, point), (9, mem)] + transition(HIT, RULE)
+    linker.ops["vm sets"][1].insert(1, context(
+        {1: HIT, 3: 0, 4: 5, 9: range(1, 1024),
+         10: range(FIRST_CONTROL_WORD, cursor_limit - 512)}, local_set))
+
+    # Rebuild small register values with immediate adds. Operand
+    # values outside these ranges use the usual radix transfers.
+    linker.ops["vm reload input"][1][-2:-2] = [
+        context({1: ENTER, 5: 0, 9: base + n},
+                [(2, clear)] + add(2, base) + add(2, n))
+        for base in (HOST - 2, PC, SELECT, TAG) for n in range(4 if base == HOST - 2 else 3)]
+    for cell in (9, 14, 15):
+        ident = move(cell, 2)[0][1]
+        name = linker.order[ident - linker.count]
+        linker.ops[name][1][:0] = [
+            context({cell - 2: base + n}, add(0, base) + add(0, n))
+            for base in (HOST - 2, TAG) for n in range(5)]
+    # A biased subtraction is safe when both endpoints are in
+    # the target band. The index still comes from the table.
+    linker.ops["vm near range"][1][3:3] = [
+        context({2: x, 12: range(max(0, x - 8192), min(65534, x + 8192)),
+                  13: range(max(0, x - 8192), min(65534, x + 8192))},
+           add(12, bias - x) + add(13, bias - x))
+        for x in (PC, BANK + PAGES - 1, TAG, HOST + 1)]
+
+    # Reuse the +2 pointer pair for the argument count and record cursor.
+    here = drop(4, 9) + drop(5, 3)
+    here += [(4, second_input)] + add(5, 1) + [(5, mem)] + transition(RULE, ISSUE)
+    linker.ops["vm match rule"][1].insert(0, context(
+        {1: RULE, 3: 0, 12: 1, 13: local_rules, 17: ANY}, here))
+
+    # Offset 8 addresses the first word after a one-subtable header.
+    # Use the word pointer directly when this is in local memory.
+    local = drop(6) + add(8, 4) + copy(8) + [(8, mem)]
+    decode = choice("short offset",
+        ({6: 8, 7: range(FIRST_CONTROL_WORD, 32768), 9: ANY}, local),
+        ({9: ANY}, sub[2:]))
+    direct = [(4, halve), (4, fan), (4, directory), (5, directory),
+              (5, decrements[1]), (6, directory)] + decode
+    linker.ops["vm header fields"][1][0] = context(
+        {4: range(CONTROL, 22528, 2)}, direct)
+
+    # Fuse comparison and row calculation in the first register bank.
+    # A changed lower endpoint takes the general path. Always add the
+    # current Coverage index and check the upper endpoint.
+    linker.ops["vm near range"][1][0:0] = [
+        context({1: SEARCH, 2: x, 4: 5, 8: 1, 12: HOST,
+                 13: range(x, 65534), 16: ANY},
+                add(14, x - HOST) + drop(9, 5) + drop(10) + transition(SEARCH, HIT))
+        for x in range(HOST, HOST + len(linker.program_order))]
+    # For an immediate key, compare one integer instead of eight digits.
+    keys = (1, 2, SELECT, SELECT + 1, *range(HOST, HOST + 6))
+    hit = drop(10, 4) + accepted
+    key_compare = choice("compare immediate",
+        *[({2: key, 12: key, 14: ANY}, hit) for key in keys],
+        ({11: 0, 14: ANY}, drop(8, 7) + transition(SEARCH, MISS)),
+        ({14: ANY}, drop(12) + add(9, 1)))
+    linker.ops["vm membership"][1].insert(2,
+        context({1: SEARCH, 2: keys, 10: 1, 14: ANY}, key_compare))
+    # Short indices can be added directly on a single page.
+    plus_index = choice("indexed address", *[
+        ({9: j, 10: ANY}, drop(9) + copy(9) + add(9, 3 + j) + [(9, mem)])
+        for j in range(1, 28)])
+    linker.ops["vm indexed"][1].insert(2,
+        context({1: HIT, 3: 0, 4: (2, 4, 5), 8: 1, 9: range(1, 28),
+                 10: range(FIRST_CONTROL_WORD, 32725)}, plus_index))
+
+    # Context format 3, using a vector read of the offset list. Enter
+    # through the same LookupList load as the scalar decoder. A root
+    # lacks the saved page word carried by a child, so insert zero.
+    from contexts import HEADERS, BASE, WIDTH, SPAN, LINE
+    from tables import words
+    area = HEADERS
+    header = put("vector addresses", 2, multiple({
+        h: [h // 2, h // 2 + 2, h // 2 + 3, h + 65536 - BASE - 2] for h in area}))
+    start = [(4, header), (4, directory), (5, directory)] + transition(COV, VECTOR)
+    linker.ops["vm header fields"][1][:0] = [
+        context({4: area, 5: 2, 6: ANY}, copy(6) + start),
+        context({4: area, 5: 0}, start)]
+    # [4 type, 5 left, 6 cursor, 7 biased base, 8 seq, 9 caller, 12 tape]
+    # Compute the physical address of the Sequence prefix. Aligned
+    # headers allow a single immediate add to rebase the Offset16.
+    # Insert the offset after the incremented cursor.
+    load = [(5, decrements[1])] + copy(6) + add(6, 1) + [(7, directory)]
+    rebase = choice("vector offset", *[
+        ({8: h + 65536 - BASE - 2}, add(7, h - BASE - 2)) for h in area])
+    cursor = 220
+    starts = []
+    for label in linker.vectors:
+        for table in linker.ops[label][1]:
+            _, n, k, *_ = words(table)
+            starts.append(cursor)
+            cursor += 8 + 2*n + 4*k
+    split = put("vector cursors", 2, multiple({
+        a: [a, (BASE + a + 2) // 2 - 2, a] for a in starts}))
+    load += rebase + [(7, split), (9, vector)]
+    # [7 A, 8 record cursor, 9 fmt, 10 n, 11 k, 12 offsets..., base, seq, caller, tape]
+    # Pad only the offset vector. The distance to the matching input
+    # is now the same for every operand, independent of the input count.
+    from tables import ligatures
+    load += choice("vector width", *[
+        ({9: 3, 10: n, 12 + n: ANY},
+         add(8, 3 + n) + padspace(12 + n, WIDTH - n))
+        for n in range(1, WIDTH + 1)])
+    load += choice("absolute offsets", *[
+        ({7: addr, 11 + WIDTH: ANY},
+         [(i, delta(addr)) for i in range(12, 12 + WIDTH)])
+        for addr in starts])
+    load += choice("test offsets", *[
+        ({10: n, 11 + n: ANY}, [(i, predicate) for i in range(12, 12 + n)])
+        for n in range(1, WIDTH + 1)])
+    # Once every tested address is zero, collapse the verified run in
+    # one operation. Untested padding is discarded independently.
+    folds = {n: put(f"verified {n}", 4, ligatures([((0,) * n, 0)]))
+             for n in range(2, WIDTH + 1)}
+
+    def consume(n):
+        shrink = [(12, folds[n])] if n > 1 else []
+        return shrink + drop(12, WIDTH - n + 1) + transition(VECTOR, ACCEPTED)
+
+    matched = choice("vector match", *[
+        ({9: 3, 10: n, **{12 + j: 0 for j in range(n)}}, consume(n))
+        for n in range(1, WIDTH + 1)], ({11 + WIDTH: ANY}, drop(12, WIDTH)))
+    load += matched + drop(9, 2) + drop(7)
+    # [7 record cursor, 8 k, 9 base, 10 seq, 11 caller, 14 tape]
+    # Align a vector child with the same operand window as a scalar call.
+    slots = range(19)
+    offset = put("align operand", 2, multiple({i: [i] * (19 - i) for i in slots}))
+    fold = put("release operand", 4, ligatures(
+        ((i,) * (19 - i), 0) for i in slots[:-1]))
+    vector_ids = {linker.first[name] for name in linker.vectors}
+    # If a child is another interpreted context, enter it through
+    # LookupList on a fresh frame. Keep the caller to the left.
+    pos = 27
+    nested_ids = sorted(vector_ids)
+    begin = put("nested vector", 2, multiple({
+        child: [TAG, ENTER, 0, 0, child, 2, 0, 0] for child in nested_ids}))
+    call = copy(pos) + [(pos, clear)] + copy(0) + move(0, pos + 1) + drop(0)
+    call += [(pos, begin)] + [(pos, t)] * 12 + drop(pos, 4)
+    apply = put("invoke", 5, [context({0: nested_ids, pos: ANY}, call)])
+    first_word = BASE // 2 - 2
+    pointer = pointers("vector records", first_word, first_word + SPAN // 2, (1, 0, 2))
+    issue_pair = [(7, pointer), (7, pages[1]), (8, pages[1]),
+                  (8, offset), (7, apply), (8, fold)] + drop(7, 2)
+    # The vector window accepts up to 24 records. The actual count
+    # in the subtable determines how many times to advance.
+    records = choice("vector count", *[
+        ({8: count, 14: ANY}, issue_pair * count) for count in range(1, 25)])
+    leave = drop(4, 7) + transition(ACCEPTED, RET)
+    over = choice("vector result",
+        ({1: ACCEPTED, 14: ANY}, records + leave),
+        ({1: VECTOR, 5: 0, 14: ANY}, drop(4, 7) + transition(VECTOR, RET)),
+        ({1: VECTOR, 5: NZ, 14: ANY}, drop(7, 2)))
+    # A child may shorten its input. Re-match before a return.
+    linker.ops["vm context vector"] = (5, [
+        context({4: 5, 5: NZ, 12: ANY}, load + over + resume + tail_call)])
+
+    # Decode a compact MultipleSubst with one two-glyph Sequence. The
+    # pointer expansion is arithmetic only. Read and validate every live
+    # header and the sole Coverage key before using the payload addresses.
+    # A differently packed table resumes the ordinary decoder unchanged.
+    compact = range(8000, 8512)
+    byte_headers = range(2 * (compact.start - 4), 2 * (compact.stop - 4), 2)
+    relative = (-4, -2, -1, 0, 1, 2, 3, 4, 7, 8, 9, 5, 6, 0)
+    addresses = put("inline sequence cursors", 2, multiple({
+        h: [h // 2 + 4 + offset for offset in relative] for h in byte_headers}))
+    check = put("inline sequence check", 4, ligatures(
+        ((key, 0, 2, 1, 8, 1, 14, 1, 8, 2, 1, 1, key), key)
+        for key in range(HOST, HOST + PC_CAPACITY)))
+    inline = [(4, addresses)] + [(i, directory) for i in range(4, 7)]
+    inline += [(i, mem) for i in range(7, 15)] + [(2, check)]
+    accept = copy(3) + [(3, clear), (4, mem), (5, mem)] + drop(6, 6)
+    # A miss leaves the decoded header and its word pointer intact.
+    # Restore the remaining-subtable counter and both base registers.
+    fallback = drop(7, 10) + copy(7) * 2 + add(8, -4) + add(9, -4)
+    fallback += [(5, decrements[1])] + decode
+    inline += choice("inline sequence result",
+        ({3: range(compact.start + 5, compact.stop + 5), 10: ANY},
+         accept + transition(COV, DONE)),
+        ({3: 0, 22: ANY}, fallback))
+    linker.ops["vm header fields"][1].insert(0, context(
+        {1: ENTER, 2: range(HOST, HOST + PC_CAPACITY), 3: 0,
+         4: byte_headers, 5: 0, 7: 0, 9: ANY}, inline))
+    # A local ContextSubst rule set can have one input and any number of records.
+    # Expand the set pointer to the seven fields that establish this
+    # shape. The validated record supplies the target and SequenceIndex.
+    # Noncontiguous records and longer matches keep the normal rule walk.
+    pack_limit = 8184
+    pack = pointers("inline set cursors", 7800, pack_limit,
+                    (0, 1, 2, 5, 4, 6, 3, 0))
+    loaded = [(10, pack)] + [(i, mem) for i in (10, 11, 12, 13, 14, 16)]
+    unpack = drop(4, 9) + [(7, decrements[1])] + drop(8, 3)
+    unpack += transition(HIT, ENTER)
+    resume_set = drop(10, 7) + local_set[1:]
+    packed_set = advance(9, 10) + loaded + choice("inline set result",
+        ({10: 1, 11: 4, 12: 1, 14: 0, 16: range(1, 8192), 21: ANY}, unpack),
+        ({21: ANY}, resume_set))
+    linker.ops["vm sets"][1].insert(0, context(
+        {1: HIT, 3: 0, 4: 5, 8: 1, 9: range(1, 512),
+         10: range(7800, pack_limit - 256), 11: 2, 12: 0, 13: 0, 14: ANY},
+        packed_set))
+    # Compare short control-register values directly. Both operands come
+    # from the current tape: the live component and the ligature record.
+    # Positions outside this interval use the digit-wise comparator.
+    small = range(PENDING, PENDING + 4)
+    equals = choice("small components",
+        *[({14: v, 21: v}, []) for v in small],
+        ({21: ANY}, transition(READY, SET)))
+    linker.ops["vm component 1"][1].insert(0, context(
+        {1: READY, 13: 2, 15: 0, 20: small},
+        field(14, 2) + equals + drop(14)))
+
+    for emit_transfer in deferred_transfers:
+        emit_transfer()
+    # When moving a known register value, one addition can transfer
+    # all its digits. Only specialize disposable source registers.
+    def immediate(src, dst, base, digits):
+        op = move(src, dst)[0][1]
+        label = linker.order[op - linker.count]
+        origin = min(src, dst)
+        linker.ops[label][1][:0] = [
+            context({src - origin: base + n, dst - origin: ANY},
+                    add(dst - origin, base) + add(dst - origin, n))
+            for n in digits]
+
+    immediate(7, 0, TAG, (1, 2, EXECUTE_RESULT - TAG, STEP - TAG))
+    immediate(7, 0, HOST, (0, 1, 2))
+    immediate(child + 4, 5, TAG, (STEP - TAG,))
+    immediate(12, 19, HOST, (1, 2))
+    immediate(9, 10, HOST, (0, 1))
+    immediate(10, 16, HOST, (0, 1))
+
+    # A range starting at 1 is common in dense arrays.
+    # Keep the upper bound and the live startCoverageIndex in the sum.
+    linker.ops["vm near range"][1][:0] = [
+        context({1: SEARCH, 2: x, 4: 1, 8: 2, 12: 1, 13: range(x, 65534), 16: ANY},
+                add(14, HOST) + add(14, x - HOST - 1) + drop(9, 5) + drop(10) + accepted)
+        for x in (HOST + 1, HOST + 2)]
+    linker.ops["vm near range"][1].insert(0,
+        context({1: SEARCH, 2: first_input, 4: 1, 8: 2, 12: BUS,
+                 13: range(first_input, 65534), 16: ANY},
+                add(14, first_input - BUS) + drop(9, 5) + drop(10) + accepted))
+    # Accelerate the high-use arithmetic offsets in this small ROM.
+    op = advance(9, 10)[0][1]
+    linker.ops[linker.order[op - linker.count]][1][:0] = [
+        context({0: value, 1: ANY}, add(1, value // 2))
+        for value in (426, *range(16, 42, 2))]
+
+    # Prefix padding of at least five cells consists entirely of zeroes.
+    # Fold a verified run before removing any remaining scratch cells.
+    for i in offsets:
+        padding = MAX_INPUT - 1 - i
+        if padding < 5:
+            continue
+        batch = min(padding, WIDTH)
+        linker.ops["vm restore prefix"][1][i - 2] = context(
+            {1: bias_index + i, 8 + MAX_INPUT - 1: ANY},
+            [(9, folds[batch])] + drop(9, padding - batch + 1))
+
+    # Select a high memory page in one add when the selector lies
+    # in the top four banks. All other selectors use the general move.
+    linker.ops["vm extension bank"][1][:0] = [
+        context({8: index, 9: ANY}, add(3, BANK + index))
+        for index in range(PAGES - 4, PAGES)]
+    # A zero-distance range has exactly the bias in both directions.
+    sub_index = move(12, 14, sign=-1)[0][1]
+    linker.ops[linker.order[sub_index - linker.count]][1].insert(
+        0, context({0: bias, 2: ANY}, add(2, -bias)))
+    from recursive import compile_calls
+    compile_calls(linker, pos, t, copy, drop, clear, delta, context, put, tail_call)
+    # The addressed operand is a zero scratch word. Transfer common
+    # field values directly, without selecting or issuing an instruction.
+    # The receiver still loads the ID via LookupList and decodes it.
+    fast_numbers = [mem, directory, dup, pop, clear, decrements[1],
+                    delta(1), delta(2), delta(4)]
+    linker.ops["vm call move index"][1][:0] = [
+        context({0: x, 44: 0}, add(44, x)) for x in fast_numbers]
+    linker.ops["vm call vector index"][1][:0] = [
+        context({0: x, pos + 1: 0}, add(pos + 1, x)) for x in fast_numbers]
+    return ["vm execute", "vm continue", "vm retire"]
